@@ -1038,6 +1038,30 @@
     border:1px solid var(--line);color:var(--fg);font:inherit;font-size:15px;
   }
   .sheetbody button:disabled{opacity:.35}
+  /* すべらせて終わらせる（2026-11-30 本人が案1を選んだ）。まとめて終わらせるは取り消せないので、
+     押すだけの項目をやめ、右端まで引いたときだけ実行する。途中で離す・指が外れる（取り消し）と戻る。
+     キーボード（Enter / Space）と VoiceOver のダブルタップでも実行できる（指で押しただけでは実行しない）。
+     戻す＝この塊と confirmKillIdle の killSwipe を消し、もとの sheetItem('終わらせる', …) に戻す
+     （コミットを revert でもよい） */
+  .sheetbody .kswipe{position:relative;height:52px;border-radius:999px;overflow:hidden;flex:none;
+    background:var(--crit-bg);border:1px solid color-mix(in srgb,var(--crit) 40%,transparent);
+    -webkit-user-select:none;user-select:none}
+  .sheetbody .kswipe .kfill{position:absolute;inset:0 auto 0 0;width:52px;border-radius:999px;
+    background:var(--crit);opacity:0}
+  .sheetbody .kswipe .klab{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    padding:0 56px;text-align:center;font-size:15px;font-weight:700;color:#f2685c;pointer-events:none}
+  .sheetbody .kswipe button.kknob{position:absolute;top:3px;left:3px;width:44px;height:44px;padding:0;
+    display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;
+    background:var(--fg);color:var(--crit);touch-action:none;cursor:grab}
+  .sheetbody .kswipe button.kknob svg{width:20px;height:20px}
+  .sheetbody .kswipe:not(.drag) .kknob,
+  .sheetbody .kswipe:not(.drag) .kfill{transition:transform .32s cubic-bezier(.3,1.3,.5,1),
+    width .32s cubic-bezier(.3,1.3,.5,1),opacity .2s}
+  .sheetbody .kswipe.done .klab{color:#fff}
+  .sheetbody .kswipenote{font-size:11px;color:var(--dim);text-align:center;padding:2px 0 4px}
+  @media (prefers-reduced-motion:reduce){
+    .sheetbody .kswipe .kknob,.sheetbody .kswipe .kfill{transition:none!important}
+  }
   .sheetbody .sub{display:block;font-size:11px;color:var(--dim);margin-top:3px;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* 説明文は普通は1行（＝項目の高さを揃えて、押す所を数えやすくする）。
@@ -6890,10 +6914,66 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     }
 
     sheetItem('やめる', '何もしません', function () { closeSheet(); });
-    sheetItem('終わらせる', list.length + ' 件・取り消せません', function () {
+    killSwipe('すべらせて ' + list.length + ' 件を終わらせる', function () {
       closeSheet();
       doKillMany(list.map(function (s) { return s.name; }));
     });
+  }
+
+  // 右端まで引いたら onDone。届かずに離す・取り消し（iOS の端スワイプ等）・2本目の指は実行しない。
+  // Enter / Space / VoiceOver は click(detail 0) で届くのでそれだけ実行する（指の click は detail 1以上）
+  function killSwipe(label, onDone) {
+    var w = document.createElement('div');
+    w.className = 'kswipe';
+    w.innerHTML = '<div class="kfill"></div><span class="klab"></span>'
+      + '<button type="button" class="kknob"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+      + 'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<path d="M5 12h14M13 6l6 6-6 6"/></svg></button>';
+    var fill = w.querySelector('.kfill'), knob = w.querySelector('.kknob'), lab = w.querySelector('.klab');
+    lab.textContent = label;
+    knob.setAttribute('aria-label', label + '（取り消せません）');
+    var note = document.createElement('div');
+    note.className = 'kswipenote';
+    note.textContent = '取り消せません・途中で離すと戻ります';
+    sheetBody.appendChild(w);
+    sheetBody.appendChild(note);
+
+    var pid = null, x0 = 0, dx = 0, max = 0, done = false;
+    function draw(v) {
+      knob.style.transform = 'translateX(' + v + 'px)';
+      fill.style.width = (v + 52) + 'px';
+      fill.style.opacity = Math.min(1, v / 40);
+    }
+    function back() { pid = null; w.classList.remove('drag'); draw(0); }
+    function finish() {
+      if (done) return;
+      done = true; pid = null;
+      max = Math.max(0, w.clientWidth - 52);
+      w.classList.remove('drag'); w.classList.add('done'); draw(max);
+      lab.textContent = '終わらせます';
+      knob.setAttribute('aria-disabled', 'true');
+      setTimeout(onDone, 350);   // 引き切った姿を一瞬見せてから閉じる
+    }
+    knob.addEventListener('pointerdown', function (e) {
+      if (done || pid !== null || !e.isPrimary || e.button !== 0) return;
+      pid = e.pointerId; x0 = e.clientX; dx = 0;
+      max = Math.max(0, w.clientWidth - 52);
+      w.classList.add('drag');
+      try { knob.setPointerCapture(pid); } catch (err) {}
+    });
+    knob.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== pid) return;
+      dx = Math.max(0, Math.min(max, e.clientX - x0));
+      draw(dx);
+    });
+    knob.addEventListener('pointerup', function (e) {
+      if (e.pointerId !== pid) return;
+      if (max > 0 && dx >= max * 0.85) finish(); else back();
+    });
+    knob.addEventListener('pointercancel', function (e) { if (e.pointerId === pid) back(); });
+    knob.addEventListener('lostpointercapture', function (e) { if (e.pointerId === pid) back(); });
+    knob.addEventListener('click', function (e) { if (!done && e.detail === 0) finish(); });
+    return w;
   }
 
   function doKillMany(names) {
