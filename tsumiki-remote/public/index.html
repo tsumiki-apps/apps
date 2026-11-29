@@ -1394,7 +1394,14 @@
     <button data-key="Escape">esc</button>
     <button id="khold">hold</button>
     <button id="kunhold" hidden>unhold</button>
-    <button data-key="Enter">⏎</button>
+    <button id="kenter" data-key="Enter">⏎</button>
+    <!-- 作業中に送って「Queued」で待たされている指示を、区切りを待たずに今すぐ読ませる
+         （Claude Code の ctrl+x → ctrl+s。2026-11-29 本人の依頼）。
+         ⏎ と**交代で出す**（hold / unhold と同じ）。足すと 375・390 で3段に落ちた（実測）。
+         待ちがある間は作業中＝⏎ の出番が無いので、その場所を借りる -->
+    <button id="ksendnow" hidden class="ksnip" data-keys="C-x C-s" title="待っている指示を今すぐ送る" aria-label="待っている指示を今すぐ送る（ctrl+x ctrl+s）"><svg
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+      stroke-linejoin="round" aria-hidden="true"><path d="M4 6l6 6-6 6"/><path d="M11 6l6 6-6 6"/><path d="M20 5v14"/></svg></button>
     <button data-key="Tab">tab</button>
     <button data-text="1" data-enter="1">1</button>
     <button data-text="2" data-enter="1">2</button>
@@ -2087,6 +2094,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     sugText: document.querySelector('#sug .sgt'),
     kperm: document.getElementById('kperm'),
     kasked: document.getElementById('kasked'),
+    kenter: document.getElementById('kenter'),
+    ksendnow: document.getElementById('ksendnow'),
     khold: document.getElementById('khold'),
     kunhold: document.getElementById('kunhold'),
     dest: document.getElementById('dest'),
@@ -4157,6 +4166,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   //    履歴の上のほうに残った古い枠でも真になり、名前が**永久に光らなかった**
   //    （2026-09-16 実測：clear したあとも、400行の履歴に残った枠で止まった）
   var screenBoxWaiting = false;
+  var screenQueued = false;   // 送った指示が Queued で待たされている（キー行の「今すぐ送る」）
   var BOX_TAIL_MAX = 4;
 
   // その枠が、まだ答えを待っているか。**行数で「下から◯行」とは見ない。**
@@ -5217,6 +5227,9 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       prev = c;
     }
     screenBoxWaiting = boxNearEnd;
+    // 送った指示が「Queued」で待たされているか（画面の下の案内で見る）。
+    // 下のほうだけ見る＝履歴に残った古い案内で出しっぱなしにしない
+    screenQueued = /ctrl\+x ctrl\+s to send now/i.test(lines.slice(-30).join('\n'));
     // 押せるのは一番下の枠だけ。履歴に残った古い枠まで押せると、
     // 遡って読んでいるつもりが、いまの質問に答えてしまう
     dlgs.forEach(function (de, k) {
@@ -5981,6 +5994,9 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     var cur = sessions.filter(function (s) { return s.name === current; })[0];
     var st = cur ? statusOf(cur) : '';
     el.khold.hidden = st === 'paused';
+    // 待っている指示があるときだけ ⏎ の場所に「今すぐ送る」を出す
+    el.ksendnow.hidden = !screenQueued;
+    el.kenter.hidden = screenQueued;
     el.kunhold.hidden = st !== 'paused';
     syncHeld(st === 'paused');
   }
@@ -6170,6 +6186,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
           toast('送信失敗: ' + e.message);
         });
     }
+    // 2つ続けて押すキー（ctrl+x → ctrl+s）。1つずつ送る。失敗は sendKeys がトーストで出す
+    if (b.dataset.keys) return sendKeys(b.dataset.keys.split(' ')).catch(function () {});
     if (b.dataset.key) return sendKey(b.dataset.key);
     if (!b.dataset.text) return;
     if (p) {
