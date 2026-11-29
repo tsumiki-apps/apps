@@ -5541,8 +5541,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   function setHold(name, on) {
     if (!name) return Promise.resolve();
+    // 通ったら true・失敗したら false（unhold は通ってから「外しました」を出す＝失敗で嘘を出さない）
     return api('/api/pause', { method: 'POST', body: JSON.stringify({ name: name, on: !!on }) })
-      .catch(function (e) { toast('中断の印を変えられませんでした: ' + e.message); });
+      .then(function () { return true; },
+        function (e) { toast('中断の印を変えられませんでした: ' + e.message); return false; });
   }
 
   function sendKey(key) {
@@ -6072,7 +6074,19 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       holdWish = { name: current, on: on, at: Date.now() };
       renderTabs();                    // 縁を先に出す。Mac の返事は1〜2秒あとに来る
       syncKeys();
-      setHold(current, on).then(function () { tick(true); });
+      var held0 = setHold(current, on);
+      held0.then(function () { tick(true); });
+      // unhold は印を外して入力欄を開くだけ（2026-11-30 本人の依頼）。再開の指示は送らない
+      // ＝本人がメモを見て自分で指示を書く。⏸ のメモも消さない（書くときに読むため。
+      // 次の hold を押したときに clearHoldMemo が片付ける）。
+      // syncKeys で入力欄の readOnly はもう外れているので、押した手の流れ（click の中）のまま
+      // focus する（iPhone は指を離したあと非同期だとキーボードを出さない・openMemo と同じ）。
+      // ただしメモ欄を開いて書いている最中は奪わない（開いたまま焦点だけ移ると見た目が食い違う）
+      if (!on) {
+        if (el.memo.hidden) el.cmd.focus();
+        held0.then(function (ok) { if (ok) toast('中断の印を外しました', 2000); });
+        return;
+      }
       // hold は席にも中断を伝える（2026-09-30 本人の依頼）。Claude の席にだけ送る
       // ＝素のシェルに日本語を送るとコマンドとして走るため。box: true で送るので、
       // 許可の箱・選択肢が出ている席では Mac 側が止める（番号として読まれる事故を防ぐ）。
@@ -6080,20 +6094,9 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       // 止まったときは「送信失敗: 〈理由〉」が出て、印だけが付く。
       // 作業中でも Claude Code は受け取って、次の区切りで読む。
       // メモは Claude が bin/memo.js で書く（いまどこまで進んだかを知っているのは席の中だけ）。
-      // unhold はその対（2026-09-30 本人の依頼）＝印を外し、Claude の席なら `続けて` と
-      // hold のメモを送って再開させ、送れたら ⏸ のメモを消す。見張り（box・nodraft）は hold と同じ
+      // （2026-09-30〜11-29 は unhold も Claude の席に `続けて` を送っていた。いまは送らない＝上）
       var seat = sessions.filter(function (s) { return s.name === current; })[0];
-      // unhold は印を外して入力欄を開くだけ（2026-11-30 本人の依頼）。再開の指示は送らない
-      // ＝本人がメモを見て自分で指示を書く。⏸ のメモも消さない（書くときに読むため。
-      // 次の hold を押したときに clearHoldMemo が片付ける）。
-      // syncKeys で入力欄の readOnly はもう外れているので、押した手の流れのまま focus する
-      // （iPhone は押した直後でないとキーボードを出さない）
-      if (!on) {
-        el.cmd.focus();
-        toast('中断の印を外しました', 2000);
-        return;
-      }
-      if (on && seat && seat.kind === 'claude') {
+      if (seat && seat.kind === 'claude') {
         // sendText は通さない＝失敗時の「送信失敗: …」は hold には合わない（印はもう付いている。
         // 「〜してから送ってください」と言われても、ボタンは unhold に替わっている）。
         // 止まった理由は長いので、表示を長めにする
@@ -6110,7 +6113,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
           });
         return;
       }
-      return toast(on ? '中断の印をつけました（unhold で外します）' : '中断の印を外しました');
+      return toast('中断の印をつけました（unhold で外します）');   // Claude 以外の席の hold
     }
     // esc を続けて2回押すと、Claude Code は「会話の巻き戻し」の一覧を開く（実測）。
     // そこで ⏎ や数字を押すと、会話やファイルを前の状態に戻してしまう。
