@@ -1,9 +1,14 @@
 /* ================================================================
    つみき用「動きの下ごしらえ」JS  v1  (2026-09-09)
 
-   tn.css の相棒。CSS では書けない2つだけを持つ。
-     1. rnd()    …… 決定論の擬似乱数（Math.random() の置き換え）
-     2. reveal() …… 見えたら再生・押したらもう一度
+   tn.css の相棒。CSS では書けないものだけを持つ。
+     1. rnd()        …… 決定論の擬似乱数（Math.random() の置き換え）
+     2. reveal()     …… 見えたら再生・押したらもう一度
+     3. play()       …… 一回きりの動き（揺れる・弾む）を鳴らし直す   (2026-11-29)
+     4. stagger()    …… 順番に少しずつずらす（チェックを上から順に）
+     5. closeSheet() …… シートを下げてから閉じる
+     6. （自動）     …… .tn-ripple に押した位置を渡す
+     7. swipe()      …… 右へすべらせて確定
 
    考え方の出どころ: lieflat-charts（PolyForm Noncommercial）。
    ライセンスが非商用なので**コードは写していない**。借りたのは
@@ -152,7 +157,180 @@
     if (el) clearKept(el);
   };
 
+  /* ── 3 · 一回きりの動きを鳴らし直す ─────────────────────
+     TN.play(el, 'tn-shake')   入力ミスで揺らす
+     TN.play(el, 'tn-pop')     お気に入りで弾ませる
+     TN.play(el, 'tn-wiggle')  ベルを揺らす
+     クラスを外して付け直すだけだと、同じ瞬間なのでブラウザが動きをやり直さない。
+     間に offsetWidth を読んで「一度描き直させる」のが肝。終わったら自分で外す。 */
+  function play(target, cls) {
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
+    if (!el || !cls) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+    /* 外すのは「疑似要素ぶんも含めて全部の動きが終わってから」。
+       tn-pop は本体の弾み(.45s)が先に終わり、まわりの点(::after)が後に残る。
+       最初の animationend で外すと点が途中で消える。
+       連打したときは古い待ちが新しいクラスを外さないよう、番号で見分ける。 */
+    var token = (el._tnPlay = (el._tnPlay || 0) + 1);
+    function off() { if (el._tnPlay === token) el.classList.remove(cls); }
+    var list = el.getAnimations ? el.getAnimations({ subtree: true }).filter(function (a) {
+      // 待つのは el 自身と el の ::before/::after の動きだけ。子の遷移は関係ない
+      if (!a.effect || a.effect.target !== el) return false;
+      return isFinite(a.effect.getComputedTiming().endTime);   // 回り続ける動き（tn-spin など）は待たない
+    }) : [];
+    if (list.length) {
+      Promise.all(list.map(function (a) { return a.finished.catch(function () {}); })).then(off);
+    } else {
+      setTimeout(off, 1000);                   // 測れない環境の保険
+    }
+  }
+
+  /* ── 4 · 順番に少しずつずらす ──────────────────────────
+     TN.stagger(document.querySelectorAll('.todo .tn-check'),
+                function (el) { el.checked = true; }, 120);
+     上から順に 120ms ずつ遅らせて fn を呼ぶ。チェックを順に付ける・一覧を順に出す。
+     連打しても積み上がらないよう、前の予約は消してから始める。
+     動きを減らす設定なら、ずらさずに一度に全部。 */
+  var staggerTimers = [];
+  function stagger(list, fn, gap) {
+    for (var t = 0; t < staggerTimers.length; t++) clearTimeout(staggerTimers[t]);
+    staggerTimers = [];
+    var items = Array.prototype.slice.call(list || []);
+    var g = reduced() ? 0 : (gap === undefined ? 120 : gap);
+    items.forEach(function (el, i) {
+      if (!g) { fn(el, i); return; }
+      staggerTimers.push(setTimeout(function () { fn(el, i); }, i * g));
+    });
+  }
+
+  /* ── 5 · シートを動かしながら閉じる ──────────────────────
+     el.close() だと一瞬で消える。TN.closeSheet(el) は下がり切ってから close する。 */
+  function closeSheet(target) {
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
+    if (!el || !el.open) return;
+    if (el.classList.contains('tn-closing')) return;     // 閉じている途中にもう一度呼ばれても何もしない
+    if (reduced()) { el.close(); return; }
+    el.classList.add('tn-closing');
+    function cleanup() {
+      clearTimeout(el._tnCloseT);
+      el.classList.remove('tn-closing');
+      el.removeEventListener('animationend', onEnd);
+      el.removeEventListener('close', cleanup);
+    }
+    function end() { var wasOpen = el.open; cleanup(); if (wasOpen) el.close(); }
+    function onEnd(e) {
+      // 中の部品（tn-count など）の動きの終わりもここへ泡立ってくるので、シート自身の下がる動きだけを見る
+      if (e.target !== el || (e.animationName !== 'tn-sheet-out' && e.animationName !== 'tn-sheet-down')) return;
+      end();
+    }
+    el.addEventListener('animationend', onEnd);
+    // Esc や el.close() で先に閉じられたら、待ちを全部片づける（古い待ちが開き直したシートを閉じないように）
+    el.addEventListener('close', cleanup);
+    el._tnCloseT = setTimeout(end, 450);       // animationend が来ない環境の保険
+  }
+
+  /* ── 6 · 押した場所から広がる波（.tn-ripple） ──────────────
+     読み込み時は document に聞き耳を立てるだけで、DOM は触らない。 */
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', function (e) {
+      var el = e.target && e.target.closest && e.target.closest('.tn-ripple');
+      if (!el || el.disabled || reduced()) return;
+      var r = el.getBoundingClientRect();
+      var x = e.clientX - r.left, y = e.clientY - r.top;
+      // いちばん遠い角まで届く大きさ
+      var far = Math.max(Math.hypot(x, y), Math.hypot(r.width - x, y),
+                         Math.hypot(x, r.height - y), Math.hypot(r.width - x, r.height - y));
+      el.style.setProperty('--tn-x', x + 'px');
+      el.style.setProperty('--tn-y', y + 'px');
+      el.style.setProperty('--tn-r', (far * 2) + 'px');
+      play(el, 'tn-rippling');
+    }, { passive: true });
+  }
+
+  /* ── 7 · 右へすべらせて確定（.tn-swipe） ──────────────────
+     TN.swipe('sw', onDone, { label: 'すべらせて削除', at: 0.85 })
+     at … どこまで引いたら確定にするか（0〜1）。届かなければばねで戻る。
+     戻り値の reset() で最初の状態に戻せる。 */
+  var ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+              'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+              '<path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  function swipe(target, onDone, opt) {
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
+    if (!el) return null;
+    var o = opt || {};
+    var at = o.at || 0.85;
+    el.classList.remove('tn-done', 'tn-dragging');   // 前に確定した要素に呼び直しても、最初の状態から始める
+    el.innerHTML = '<div class="tn-swipe-fill"></div><span class="tn-swipe-label"></span>' +
+                   '<button type="button" class="tn-swipe-knob">' + ARROW + '</button>';
+    var fill = el.querySelector('.tn-swipe-fill');
+    var knob = el.querySelector('.tn-swipe-knob');
+    el.querySelector('.tn-swipe-label').textContent = o.label || 'すべらせて確定';
+    knob.setAttribute('aria-label', (o.label || 'すべらせて確定') + '（Enterでも確定）');
+    // 中身は作り直す（もとの子要素は消える）。同じ要素に2回呼んだら、新しい reset() だけが効く
+
+    var startX = 0, dx = 0, max = 0, done = false, pid = null;
+    function measure() { max = Math.max(0, el.clientWidth - 52); }
+    function draw(v) {
+      knob.style.transform = 'translateX(' + v + 'px)';
+      fill.style.width = (v + 52) + 'px';
+      fill.style.opacity = Math.min(1, v / 40);   // 止まっている間は塗りを見せない（つまみが青い輪に見える）
+    }
+    function finish() {
+      if (done) return;
+      done = true; pid = null; measure();
+      el.classList.remove('tn-dragging'); el.classList.add('tn-done');
+      knob.setAttribute('aria-disabled', 'true');
+      draw(max);
+      if (typeof onDone === 'function') onDone(el);
+    }
+    function springBack() {
+      pid = null; el.classList.remove('tn-dragging'); draw(0);
+    }
+    knob.addEventListener('pointerdown', function (e) {
+      // 追うのは最初の1本の指（左ボタン）だけ。2本目の指や右クリックは無視
+      if (done || pid !== null || !e.isPrimary || e.button !== 0) return;
+      pid = e.pointerId; startX = e.clientX; dx = 0; measure();
+      el.classList.add('tn-dragging');
+      try { knob.setPointerCapture(pid); } catch (err) {}
+    });
+    knob.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== pid) return;
+      dx = Math.max(0, Math.min(max, e.clientX - startX));
+      draw(dx);
+    });
+    knob.addEventListener('pointerup', function (e) {
+      if (e.pointerId !== pid) return;
+      if (max > 0 && dx >= max * at) finish(); else springBack();
+    });
+    // 取り消し（iOS の画面端スワイプ・通知の引き下ろしなど）は、どこまで引いていても確定しない
+    knob.addEventListener('pointercancel', function (e) { if (e.pointerId === pid) springBack(); });
+    knob.addEventListener('lostpointercapture', function (e) { if (e.pointerId === pid) springBack(); });
+    // キーボード（Enter / Space）と VoiceOver のダブルタップは click(detail 0) で届く。
+    // 指やマウスで押したときの click(detail 1以上) は、引いていないので確定させない
+    knob.addEventListener('click', function (e) {
+      if (done || e.detail !== 0) return;
+      finish();
+    });
+    // 確定したあとに画面の幅が変わっても、つまみは右端に付いたまま
+    if (global.ResizeObserver) {
+      new ResizeObserver(function () { if (done) { measure(); draw(max); } }).observe(el);
+    }
+    function reset() {
+      done = false; pid = null;
+      el.classList.remove('tn-done', 'tn-dragging');
+      knob.removeAttribute('aria-disabled');
+      draw(0);
+    }
+    return { reset: reset };
+  }
+
   global.TN = global.TN || {};
+  global.TN.play = play;
+  global.TN.stagger = stagger;
+  global.TN.closeSheet = closeSheet;
+  global.TN.swipe = swipe;
   global.TN.rnd = rnd;
   global.TN.rndIn = rndIn;
   global.TN.pick = pick;

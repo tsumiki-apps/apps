@@ -11,7 +11,9 @@
   tn.js が入るもの:
     TN.rnd(i,k)      決定論の擬似乱数（Math.random() の置き換え）
     TN.reveal(id,fn) 見えたら再生・押したらもう一度（タイマーの掃除つき）
-  <script> は関数を定義するだけで、読み込み時にDOMを触らない。だから <head> でよい。
+    TN.play / TN.stagger / TN.closeSheet / TN.swipe  小さな動き（2026-11-29 追加）
+  <script> は関数を定義するだけで、読み込み時にDOMを触らない（.tn-ripple のために document に
+  pointerdown の聞き耳を1つ立てるだけ）。だから <head> でよい。
 
 使い方:
   python3 inject_tn.py <HTML> [<HTML> ...]   注入する／最新版に更新する

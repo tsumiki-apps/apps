@@ -144,10 +144,14 @@
   content:""; position:absolute; top:3px; left:3px;
   width:26px; height:26px; border-radius:50%; background:var(--tn-paper);
   box-shadow:0 1px 3px rgba(0,0,0,.25);
-  transition:left .18s ease;
+  transition:left .22s cubic-bezier(.3,1.3,.5,1), width .16s ease;
 }
 .tn-switch:checked{ background:var(--tn-fill); }
 .tn-switch:checked::before{ left:23px; }
+/* 押している間、つまみが進む向きへ横に伸びる（指で引っぱっている感じ）。
+   切り→入は右へ、入→切は左へ伸びるよう、入のときは left を同じぶん戻す */
+.tn-switch:active:not(:disabled)::before{ width:32px; }
+.tn-switch:checked:active:not(:disabled)::before{ left:17px; }
 .tn-switch:disabled{ opacity:.45; cursor:default; }
 
 /* ================================================================
@@ -187,6 +191,16 @@
 }
 .tn-sheet::backdrop{ background:rgba(0,0,0,.45); }
 .tn-sheet > .tn-sheet-body{ padding:20px; }
+/* 開くとき：広い画面ではふわっと浮かび、600px以下では下からせり上がる。
+   閉じるときも動かしたいなら el.close() の代わりに TN.closeSheet(el)。 */
+.tn-sheet[open]{ animation:tn-sheet-in .26s cubic-bezier(.2,.8,.2,1) }
+.tn-sheet[open]::backdrop{ animation:tn-fade-in .26s ease-out }
+.tn-sheet.tn-closing{ animation:tn-sheet-out .2s ease-in forwards }
+.tn-sheet.tn-closing::backdrop{ animation:tn-fade-out .2s ease-in forwards }
+@keyframes tn-sheet-in { from{ opacity:0; transform:translateY(16px) scale(.98) } }
+@keyframes tn-sheet-out{ to  { opacity:0; transform:translateY(16px) scale(.98) } }
+@keyframes tn-fade-in  { from{ opacity:0 } }
+@keyframes tn-fade-out { to  { opacity:0 } }
 /* 幅600px以下では下からせり上がる「シート」にする */
 @media (max-width:600px){
   .tn-sheet{
@@ -194,7 +208,11 @@
     border-radius:var(--tn-radius) var(--tn-radius) 0 0;
     padding-bottom:env(safe-area-inset-bottom);
   }
+  .tn-sheet[open]{ animation:tn-sheet-up .3s cubic-bezier(.2,.8,.2,1) }
+  .tn-sheet.tn-closing{ animation:tn-sheet-down .22s ease-in forwards }
 }
+@keyframes tn-sheet-up  { from{ transform:translateY(100%) } }
+@keyframes tn-sheet-down{ to  { transform:translateY(100%) } }
 
 /* ================================================================
    6. tn-kv — 明細（<dl>。合計・内訳・レシート）
@@ -249,6 +267,39 @@
   animation:tn-turn .8s linear infinite;
 }
 @keyframes tn-turn{ to{ transform:rotate(360deg) } }
+
+/* 20. 終わったら ✓ に変わる（.tn-spin と .tn-ring の両方に効く）
+   el.classList.add('tn-done') するだけ。回転が止まり、塗りの丸がふくらんで ✓ が描かれる。
+   ✓ は ::before（tn-check と同じ「角を回した枠」）。::after は空けてある。 */
+/* box-sizing は触らない（既存の .tn-spin は content-box で 32+枠3×2=38px。変えると既存アプリで縮む） */
+.tn-ring,.tn-spin.tn-done{ position:relative; }
+.tn-spin.tn-done,.tn-ring.tn-done{
+  animation:tn-done-pop .34s cubic-bezier(.3,1.5,.5,1);
+  border-color:var(--tn-fill); background:var(--tn-fill);
+}
+.tn-spin.tn-done::before,.tn-ring.tn-done::before{
+  content:""; position:absolute; left:50%; top:46%;
+  width:28%; height:50%; box-sizing:border-box;
+  border:solid var(--tn-on-fill); border-width:0 3px 3px 0;
+  transform:translate(-50%,-50%) rotate(45deg) scale(0);
+  animation:tn-done-tick .22s .14s cubic-bezier(.3,1.5,.5,1) forwards;
+}
+@keyframes tn-done-pop { 0%{ transform:scale(.35) } 100%{ transform:scale(1) } }
+@keyframes tn-done-tick{ to{ transform:translate(-50%,-50%) rotate(45deg) scale(1) } }
+
+/* 21. tn-ring — 丸く満ちていく進み具合（ダウンロード・書き出し）
+   <div class="tn-ring" style="--p:40"></div>   ← --p を 0〜100 で書き換える
+   満ちたら classList.add('tn-done') で ✓ に変わる。
+   中身は conic-gradient（円グラフ）を mask でくり抜いて輪にしたもの。 */
+.tn-ring{
+  --p:0; width:44px; height:44px; border-radius:50%; flex:0 0 auto;
+  background:conic-gradient(var(--tn-fill) calc(var(--tn-p) * 1%), var(--tn-line) 0);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 4px));
+          mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 4px));
+  --tn-p:var(--p);
+  transition:--tn-p .3s ease-out;
+}
+.tn-ring.tn-done{ -webkit-mask:none; mask:none; }
 
 .tn-skel{                                  /* 読み込み中の灰色の板 */
   border-radius:12px; background:var(--tn-line); position:relative; overflow:hidden;
@@ -506,4 +557,158 @@
 /* 行の端にあるものは、外へはみ出すぶんを内側に寄せたいことがある */
 .tn-hit.tn-hit-left::after { left:0;  transform:translateY(-50%) }
 .tn-hit.tn-hit-right::after{ left:auto; right:0; transform:translateY(-50%) }
+
+/* ================================================================
+   22. tn-press — 押すと沈むボタン（どのボタンにも付けられる・JS 0行）
+   <button class="tn-press">保存する</button>
+   押している間だけ少し縮んで下がる。離すとばねのように戻る。
+   transform しか触らないので、アプリ側の色・形・影はそのまま。
+   ================================================================ */
+.tn-press{ transition:transform .2s cubic-bezier(.3,1.6,.5,1) }
+.tn-press:active:not(:disabled){
+  transform:translateY(1px) scale(.96);
+  transition-duration:.06s; transition-timing-function:ease-out;
 }
+
+/* ================================================================
+   23. 一回きりの動き — TN.play(el, 'tn-shake') で何度でも再生できる
+   クラスを付けると1回動く。付けっぱなしだと2回目が動かないので、
+   JSから鳴らすときは TN.play（外して付け直す）を使う。
+     tn-shake  … 左右に揺れる（入力ミス・合言葉ちがい）
+     tn-pop    … 縮んでから大きく弾み、まわりに点が散る（お気に入り・いいね）
+     tn-wiggle … 上を軸に左右に傾く（ベル・新着）
+   ================================================================ */
+.tn-shake { animation:tn-shake .42s cubic-bezier(.36,.07,.19,.97) }
+@keyframes tn-shake{
+  15%,85%{ transform:translateX(-2px) } 30%,70%{ transform:translateX(5px) }
+  45%    { transform:translateX(-7px) } 58%    { transform:translateX(7px) }
+}
+.tn-wiggle{ animation:tn-wiggle .6s ease-in-out; transform-origin:50% 8% }
+@keyframes tn-wiggle{
+  15%{ transform:rotate(14deg) } 35%{ transform:rotate(-11deg) }
+  55%{ transform:rotate(7deg) }  75%{ transform:rotate(-3deg) }
+}
+.tn-pop{ position:relative; animation:tn-pop .45s cubic-bezier(.3,1.5,.5,1) }
+@keyframes tn-pop{ 0%{ transform:scale(1) } 18%{ transform:scale(.7) } 60%{ transform:scale(1.25) } 100%{ transform:scale(1) } }
+/* まわりに散る8つの点。::after を使う（tn-hit とは同時に付けない） */
+.tn-pop::after{
+  content:""; position:absolute; left:50%; top:50%;
+  width:4px; height:4px; margin:-2px 0 0 -2px; border-radius:50%;
+  pointer-events:none; opacity:0;
+  animation:tn-burst .5s .08s ease-out;
+}
+@keyframes tn-burst{
+  0%{ opacity:1; box-shadow:
+      0 -8px 0 var(--tn-accent), 6px -6px 0 var(--tn-accent), 8px 0 0 var(--tn-accent), 6px 6px 0 var(--tn-accent),
+      0 8px 0 var(--tn-accent), -6px 6px 0 var(--tn-accent), -8px 0 0 var(--tn-accent), -6px -6px 0 var(--tn-accent) }
+  100%{ opacity:0; box-shadow:
+      0 -20px 0 var(--tn-accent), 14px -14px 0 var(--tn-accent), 20px 0 0 var(--tn-accent), 14px 14px 0 var(--tn-accent),
+      0 20px 0 var(--tn-accent), -14px 14px 0 var(--tn-accent), -20px 0 0 var(--tn-accent), -14px -14px 0 var(--tn-accent) }
+}
+
+/* ================================================================
+   24. tn-count — 数を出す丸いバッジ（新着・未読）
+   <button class="tn-hit" style="position:relative">🔔<span class="tn-count">3</span></button>
+   親の右上に乗る。出すたび（hidden を外す・作り直す）に弾んで現れる。
+   ※ 16. tn-badge は「状態の札」、こちらは「数」。
+   ================================================================ */
+.tn-count{
+  position:absolute; top:-4px; right:-6px;
+  min-width:18px; height:18px; padding:0 5px; box-sizing:border-box;
+  display:inline-flex; align-items:center; justify-content:center;
+  font-size:11px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums;
+  color:var(--tn-on-fill); background:var(--tn-fill);
+  border-radius:999px; box-shadow:0 0 0 2px var(--tn-paper);
+  animation:tn-count-in .4s cubic-bezier(.3,1.6,.5,1);
+}
+.tn-count[hidden]{ display:none }
+@keyframes tn-count-in{ 0%{ transform:scale(0) } 100%{ transform:scale(1) } }
+
+/* ================================================================
+   25. tn-ripple — 押した場所から広がる波（tn.js が押した位置を渡す）
+   <button class="tn-ripple">タップ</button>
+   中央から広がる 11. tn-row と違い、指の位置が起点。
+   ::before を使う。親に isolation と overflow:hidden を自分で持つ。
+   ================================================================ */
+.tn-ripple{ position:relative; isolation:isolate; overflow:hidden }
+.tn-ripple::before{
+  content:""; position:absolute; z-index:-1; pointer-events:none;
+  left:var(--tn-x, 50%); top:var(--tn-y, 50%);
+  width:var(--tn-r, 200%); aspect-ratio:1; border-radius:50%;
+  background:var(--tn-ink); opacity:0;
+  transform:translate(-50%,-50%) scale(0);
+}
+.tn-ripple.tn-rippling::before{ animation:tn-ripple .55s ease-out }
+@keyframes tn-ripple{
+  0%  { opacity:.16; transform:translate(-50%,-50%) scale(0) }
+  100%{ opacity:0;   transform:translate(-50%,-50%) scale(1) }
+}
+
+/* ================================================================
+   26. tn-swipe — 右へすべらせて確定（消す・送るなど戻せない操作）
+   <div class="tn-swipe" id="sw"></div>
+   TN.swipe('sw', function(){ … 確定したときの処理 … }, {label:'すべらせて削除'})
+   つまみ・帯・文字は TN.swipe が中に作る。キーボードでは Enter で確定できる。
+   ================================================================ */
+.tn-swipe{
+  position:relative; height:52px; border-radius:999px; overflow:hidden;
+  background:var(--tn-hover); box-shadow:inset 0 0 0 1px var(--tn-line);
+  user-select:none; -webkit-user-select:none;
+}
+.tn-swipe-fill{
+  position:absolute; inset:0 auto 0 0; width:52px; border-radius:999px;
+  background:var(--tn-fill);
+  opacity:0;
+}
+.tn-swipe-label{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  padding:0 56px; text-align:center; font-size:14px; /* 左右とも、つまみ(4+44+余白)のぶん空ける＝確定後に右端のつまみが文字にかぶらない */ font-weight:700; color:var(--tn-sub);
+  pointer-events:none;
+}
+.tn-swipe-knob{
+  position:absolute; top:4px; left:4px; width:44px; height:44px; padding:0;
+  display:flex; align-items:center; justify-content:center;
+  border:0; border-radius:50%; cursor:grab; touch-action:none;
+  color:var(--tn-fill); background:var(--tn-paper); box-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+.tn-swipe-knob svg{ width:20px; height:20px }
+.tn-swipe:not(.tn-dragging) .tn-swipe-knob,
+.tn-swipe:not(.tn-dragging) .tn-swipe-fill{ transition:transform .32s cubic-bezier(.3,1.3,.5,1), width .32s cubic-bezier(.3,1.3,.5,1), opacity .2s }
+.tn-swipe.tn-done .tn-swipe-label{ color:var(--tn-on-fill) }
+
+/* ================================================================
+   27. tn-float — 入力を始めると名前が枠の上へ逃げる欄（JS 0行）
+   <div class="tn-float"><input class="tn-input" id="m" placeholder=" ">
+     <label for="m">メールアドレス</label></div>
+   ⚠ placeholder=" "（空白1つ）が必須。空かどうかを :placeholder-shown で見ている。
+   ================================================================ */
+.tn-float{ position:relative }
+.tn-float > .tn-input{ padding-top:14px; padding-bottom:8px }
+.tn-float > label{
+  position:absolute; left:9px; top:22px; padding:0 4px;
+  font-size:16px; line-height:1; color:var(--tn-sub); pointer-events:none;
+  background:var(--tn-paper); border-radius:4px;
+  transform:translateY(-50%); transform-origin:left center;
+  transition:top .18s ease, transform .18s ease, color .18s ease;
+}
+.tn-float > .tn-input:focus + label,
+.tn-float > .tn-input:not(:placeholder-shown) + label{
+  top:0; transform:translateY(-50%) scale(.75); color:var(--tn-ink); font-weight:700;
+}
+.tn-float > .tn-input:focus + label{ color:var(--tn-fill) }
+
+/* 動きを減らす設定：一回きりの動きは「一瞬で終わった姿」にする（＝最後の形はそのまま見える）。
+   animation:none にすると ✓ が scale(0) のまま見えなくなるので、長さだけ縮める */
+@media (prefers-reduced-motion:reduce){
+  /* 動きを付ける側（.tn-sheet[open] や .tn-spin.tn-done::before）と同じかそれ以上の詳細度で書く。
+     .tn-sheet だけだと .tn-sheet[open] に負けて効かない（反証役の実測・2026-11-30） */
+  .tn-spin.tn-done,.tn-ring.tn-done,.tn-spin.tn-done::before,.tn-ring.tn-done::before,
+  .tn-shake,.tn-wiggle,.tn-pop,.tn-pop::after,.tn-count,
+  .tn-sheet[open],.tn-sheet[open]::backdrop,.tn-sheet.tn-closing,.tn-sheet.tn-closing::backdrop,
+  .tn-ripple.tn-rippling::before{ animation-duration:.01ms; animation-delay:0s }
+}
+}
+
+/* @property は層の外に置く（--tn-p を数として登録すると、輪が満ちる動きになめらかに乗る。
+   登録できないブラウザでも、輪はパッと変わるだけで壊れない） */
+@property --tn-p{ syntax:'<number>'; inherits:false; initial-value:0; }
