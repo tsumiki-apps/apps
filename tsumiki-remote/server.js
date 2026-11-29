@@ -3244,6 +3244,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 1セッションの画面
+    // ⚠️ 画面の吹き出しの札は 2026-11-29 に外した（本人が使っていなかった）。いま呼び出し元は無い。
+    // 札を戻せばそのまま使えるので残してある（README「今すぐ送る・/compact」）
     if (p === '/api/asked' && req.method === 'GET') {
       const name = url.searchParams.get('name') || '';
       if (!NAME_RE.test(name)) return json(res, 400, { error: 'bad name' });

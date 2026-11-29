@@ -595,6 +595,7 @@
   /* いまの画面で効かない番号は沈める（質問パネルに 4 が無いのに 4 が押せると、
      押した先が「無い行」になる）。押せなくはしない＝地の文への 4 送信は残す */
   #keys button.off{opacity:.35}
+  #keys #ksendnow:disabled{opacity:.6}   /* 送っている間（約1秒）。押しても何も起きないことを見せる */
   #keys #kgo{border-color:#f59e0b;background:rgba(245,158,11,.22);color:#fdf3e2;font-weight:700}
   /* 中断の札（hold / unhold）は、色を持たせない（2026-09-03）。
      色つきの枠は**席の状態を表す印**として、タブの縁だけに残す。キーに枠を付けると
@@ -607,6 +608,8 @@
   #keys #kperm svg,#keys .ksnip svg{width:18px;height:18px}
   /* 「今すぐ送る」は待っている指示があるときだけ、うすい緑の面にする（2026-11-29 本人が4案から選んだ）。
      緑＝送信ボタンと同じ「送る」の色。待ちが無いときは .off で薄いまま */
+  /* color-mix の保険（rgba の直書き）は置かない＝色漏れが増える。使う iPhone は iOS 16.2 より新しい。
+     古い端末では普通の札の色のまま（待ちが無いときは薄いので区別はつく） */
   #keys #ksendnow:not(.off){background:color-mix(in srgb,var(--accent) 14%,transparent);border-color:color-mix(in srgb,var(--accent) 35%,transparent);color:color-mix(in srgb,var(--accent) 35%,var(--fg))}
   /* スマホ縦は札を少し詰めて2段に収める（2026-10-01 ピンクの札を足したら 375px で3段に落ちた・実測）。
      絵の札の左右 10→7px・横の間 6→4px。数字の札（幅32px）と同じくらいの幅になる。
@@ -994,9 +997,6 @@
      （2026-09-05・実機で確認。絵つきの項目は既に .hasicon .sub で2行にしてある） */
   .sheetbody .sub.wrap{white-space:normal;line-height:1.45}
   .sheetbody .on{color:var(--accent)}
-  /* 出した指示。長い頼みごとも切らずに読ませる（数行で止めて、残りは入力欄に入れて読む） */
-  .sheetbody button.asked > span:first-child{display:-webkit-box;-webkit-box-orient:vertical;
-    -webkit-line-clamp:6;overflow:hidden;white-space:pre-wrap;word-break:break-word;line-height:1.5}
   /* モデルを選ぶ画面の丸い印。名前そのものに色を付けないのは、「（前回）」の緑と
      ぶつかるため。印なら両方いっぺんに見える＝色と札の対応も覚えられる */
   .sheetbody .dot{display:inline-block;width:9px;height:9px;border-radius:50%;
@@ -2701,6 +2701,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   function setOffline(yes) {
     offline = !!yes;
     el.stale.hidden = !offline;
+    // 届かない間は「今すぐ送る」を出さない（残した画面の古い待ちで緑のまま押せてしまう・反証役）
+    if (offline && screenQueued) { screenQueued = false; syncKeys(); }
     if (!offline) { el.stale.textContent = ''; reconnecting = false; }
     document.body.classList.toggle('offline', offline);
     syncSendEnabled();
@@ -5454,7 +5456,12 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     p
       .catch(function (e) {
         if (e.message === 'unauthorized') return;
-        if (stateOk) { showCachedPane(); return; }
+        if (stateOk) {
+          showCachedPane();
+          // 画面が取れなかった＝待ちの有無が分からない。残した画面の古い待ちを信じない
+          if (!paneOk && screenQueued) { screenQueued = false; syncKeys(); }
+          return;
+        }
         setConn('err', 'つながりません');
         // ⚠️ 画面（/api/pane）は取れているのに帯を出すと嘘になる（2026-09-02）。
         // 同時投げにしたので「一覧だけ落ちて画面は新しい」が起こりうる。そのときは
@@ -6160,14 +6167,15 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     }
     // 2つ続けて押すキー（ctrl+x → ctrl+s）。1つずつ送る。失敗は sendKeys がトーストで出す
     // 連打よけ＝送っている間は押せない（C-x C-x C-s C-s と混ざると別の組み合わせになる）。
-    // 途中で失敗したら Esc で打ちかけの C-x を消す（残すと次の ⏎ や数字が組みに取られる）
+    // 途中で失敗しても Esc は送らない（待ちがある＝作業中なので、Esc は作業を止めてしまう・反証役）。
+    // 失敗は sendKeys がトーストで出す
     if (b.dataset.keys) {
       if (b.disabled) return;
       // 待ちが無いのに送ると C-x が次のキーと組みになりうる＝送らずに知らせる
       if (!screenQueued) return toast('待っている指示はありません');
       b.disabled = true;
       return sendKeys(b.dataset.keys.split(' '))
-        .catch(function () { if (current) api('/api/key', { method: 'POST', body: JSON.stringify({ name: current, key: 'Escape' }) }).catch(function () {}); })
+        .catch(function () {})
         .then(function () { setTimeout(function () { b.disabled = false; }, 800); });
     }
     if (b.dataset.key) return sendKey(b.dataset.key);
