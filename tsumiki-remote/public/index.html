@@ -1328,8 +1328,9 @@
     #keys [data-text]{min-width:36px;padding-left:0;padding-right:0}
     #keys #khold,#keys #kunhold{min-width:44px;padding-left:8px;padding-right:8px}
     /* 2026-11-29 ⏎・tab・作業報告・コミット・/compact を外して並べ直した（控え＝外したボタン.md）。
-       残りは12個＝上の段に絵の札6つ、下の段に esc・hold・1〜4 の6つ。2段とも同じ幅で横いっぱいに並べる
-       （段の区切りは .kbr。札の幅がそろうので上下の列も合う。320 でも2段に収まる） */
+       残りは12個＝上の段に絵の札6つ、下の段に esc・hold・1〜4 の6つ。2段とも同じ幅で横いっぱいに並べる。
+       （段の区切りは .kbr。320 でも2段に収まる）
+       2026-11-30 モックの札を足して上の段は7つ＝上下の列はずれ、320 では上の段の札が39px幅になる（本人承知） */
     #keys button,#keys #khold,#keys #kunhold,#keys #kperm,#keys .ksnip{flex:1 1 0;min-width:0;padding-left:0;padding-right:0}   /* 左右の余白を0にしないと字の札だけ太る */
     /* 区切りの行が上下2回 row-gap を取って12pxになる＝この幅では row-gap を0にして、区切りの高さで6pxあける */
     #keys{row-gap:0}
@@ -1435,6 +1436,15 @@
       viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
       stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path
       d="M15.3 15.3L20 20M7.8 10.6l1.9 1.9 3.5-3.6"/></svg></button>
+    <!-- デザインモックを頼む（2026-11-30 本人の依頼）。絵は本人が6案から選んだパレット（最初は並んだ3画面）。置き場所は反証役の右＝本人の指示。
+         依頼文のあとに付け足すことが多い（history で約20回）。ほかの札と同じくカーソルの位置に入れる。
+         文は 2026-11-30 に「デザインモック複数パターンください」から書き直した（案の数・違いの大きさ・比較画像1枚・選ぶまで作らない）。
+         これで上段が7つになり、札の幅は 375 で47px・320 で39px になる（実測・本人承知） -->
+    <button class="ksnip" data-snip="デザインモックを3〜4案ください。見た目がはっきり違う案にして、実際の画面幅で1枚の比較画像に番号つきで並べてください。選ぶまでは本体に手を入れないでください" title="デザインモックを頼む" aria-label="「デザインモックを頼む」一言を入力欄に入れる"><svg
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+      stroke-linejoin="round" aria-hidden="true"><path
+      d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 1.9-.9 1.9-1.9 0-.6-.3-1-.6-1.4-.3-.4-.6-.8-.6-1.4 0-1 .8-1.9 1.9-1.9H17a3.5 3.5 0 0 0 3.5-3.5c0-3.8-3.8-6.9-8.5-6.9z"/><circle
+      cx="7.6" cy="11.2" r="1.1"/><circle cx="10.4" cy="7.4" r="1.1"/><circle cx="15" cy="7.6" r="1.1"/></svg></button>
     <!-- 保存版に移行（2026-09-30 本人の指示）。受け取り口（04_つみきリモート制作物）の物を仕上がった置き場へ移す一言 -->
     <button class="ksnip" data-snip="保存版に移行して" title="保存版に移行して" aria-label="「保存版に移行して」を入力欄に入れる"><svg
       viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -6102,24 +6112,11 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     saveDraft();
     renderSug();
   }
-  // / で始まる文（/compact・/apple-memo）は先頭でないと効かないので、カーソルの位置ではなく先頭に入れる。
-  // 書きかけがあれば後ろに続けて引数にする（/compact の引数＝要約で残してほしいこと）。
-  // 先頭に別の / コマンドが入っていたら差し替える（/apple-memo /compact … と二重にならないように）。
-  // パス（/Users/… で始まる出した指示）はコマンドとして扱わず、カーソルの位置に入れる。
-  // ほかの札とそろえて入力欄に焦点を移し、カーソルは末尾
-  function insertText(t) {
-    if (held) return toast('中断中は入力できません');
-    if (!CMD_HEAD.test(t)) return insertAtCaret(t);
-    var rest = el.cmd.value.trim().replace(CMD_HEAD, '').trim();
-    el.cmd.value = t + (rest ? ' ' + rest : '');
-    var at = el.cmd.value.length;
-    el.cmd.focus();
-    el.cmd.setSelectionRange(at, at);
-    autoGrow();
-    saveDraft();
-    renderSug();
-  }
-
+  // / で始まる札（/apple-memo）も 2026-11-30 からほかの札と同じくカーソルの位置に入れる（本人の依頼）。
+  // 前は先頭に入れていた（insertText）が、依頼文のあとに付け足したいのに先頭へ飛ぶのが不便だった。
+  // 文の途中の /apple-memo も Claude Code はスキル名として拾う（そのとき席に「スキルを呼ぶか」の案内が付く）。
+  // ただし先頭のときほど確実ではない（呼ばれなかったら先頭に置き直す）。前の文が引数として渡るかは未確認。
+  // 前後の字にくっつくと名前として読まれないので、前・後ろが空白・改行・端でなければ空白を1つ挟む
   el.keys.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
@@ -6134,8 +6131,19 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     // （前に改行を足さない。許可の札は 2026-10-14、ほかの札も 2026-10-16 本人の依頼でそろえた）。
     // 空の入力欄で押すと先頭に入る＝最初の一言が題名になりうる（本人に伝え済み）
     if (b === el.kperm) { imeNote('札で字を入れた'); return insertAtCaret(PERM_TEXT); }
-    // / で始まる札（/compact・/apple-memo）だけは例外＝先頭に入れる（insertText）
-    if (b.dataset.snip) { imeNote('札で字を入れた'); return insertText(b.dataset.snip); }
+    // / で始まる札（/apple-memo）も同じくカーソルの位置（2026-11-30 本人の依頼・上の説明）
+    if (b.dataset.snip) {
+      imeNote('札で字を入れた');
+      var sn = b.dataset.snip, pos = el.cmd.selectionStart;
+      if (sn.charAt(0) === '/' && typeof pos === 'number') {
+        var vv = el.cmd.value, pe = el.cmd.selectionEnd;
+        var hm = vv.match(CMD_HEAD);
+        // 前の字とくっつかない（先頭のコマンドの直後なら insertAtCaret が空白を足すので、ここでは足さない＝二重にしない）
+        if (pos > 0 && !/\s/.test(vv.charAt(pos - 1)) && !(hm && pos <= hm[0].length)) sn = ' ' + sn;
+        if (typeof pe === 'number' && pe < vv.length && !/\s/.test(vv.charAt(pe))) sn = sn + ' ';   // 後ろの字ともくっつかない
+      }
+      return insertAtCaret(sn);
+    }
     // 中断の札（hold / unhold）。タブの縁の色を変える付箋。
     // 一度 hold を押したら、unhold を押すまで印は消えない（文字を送っても、席が
     // 動き出しても降りない）。2026-09-30 から hold は Claude の席に中断の指示を送る。
