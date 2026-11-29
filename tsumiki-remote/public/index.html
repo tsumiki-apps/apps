@@ -542,8 +542,8 @@
      会話の途中で出てくる短い言葉（あとで見る番号・言い直したい一言）を、
      画面を離れずに書き留める場所。**常に出しておく**のがこの欄の全部の目的なので、
      押したときだけ開く形にはしない（開く形だと、書いたことを忘れる）。
-     ⚠️ ここに打った字は席に届かない＝Claude は読まない（例外：⏸ 始まりのメモだけは
-     unhold の再開の指示に添えて席に渡す）。Mac 側に保存するので、
+     ⚠️ ここに打った字は席に届かない＝Claude は読まない（⏸ 始まりのメモは hold で
+     席が書いたもの。unhold では送らず、本人がこれを見て指示を書く）。Mac 側に保存するので、
      iPhone で書いたものが Mac のブラウザでもそのまま見える。
 
      ⚠️ **ふだん出ている札と、押している間だけ出る入力欄の2枚**でできている（2026-09-12）。
@@ -2993,7 +2993,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   // --------------------------------------- 席ごとのメモ
   //
   // 送り先バーの右にいつも出している1行。ここに打った字は **tmux に送らない**
-  // （Claude は読まない。例外は ⏸ 始まり＝unhold が再開の指示に添える）。保存先は Mac の ~/.tsumiki-remote/memos.json で、
+  // （Claude は読まない。⏸ 始まりは hold で席が書いたもの）。保存先は Mac の ~/.tsumiki-remote/memos.json で、
   // 端末をまたいでも同じものが見える。
 
   // いま見ている席のメモを出す。
@@ -5526,21 +5526,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       'メモの中身は返答に書かないでください。返答は「⏸ 中断しました」の1行だけ。';
   }
 
-  // unhold で席に送る一言（hold の対）。A層の決まり（`続けて` で再開）に、hold のときに
-  // 席が書いたメモ（⏸ 始まり）を添える＝どこから再開するかを席に思い出させる。
-  // 手書きのメモ（⏸ なし）は席あての字ではないので添えない
-  function unholdText(name) {
-    var m = String(memos[name] || '');
-    m = /^⏸/.test(m) ? m.replace(/^⏸\uFE0F?\s*/, '') : '';   // ⏸️ の見えない字も落とす
-    return '続けて（つみきリモートの unhold）。' +
-      (m ? '中断前のメモ「' + m + '」の続きから再開してください。'
-         : '中断したところから再開してください。');
-  }
-
   // hold のメモ（⏸ 始まり）を消す。手書きのメモと、打っている最中の欄には触らない。
-  // 使うのは2か所＝unhold で再開を送れたあと／hold を押した直後（席が書く前に前回の ⏸ を
-  // 片付ける。残っていると、席がメモを書く前に unhold したとき、済んだ前回の目印が
-  // 再開の指示に添えられてしまう＝反証役・2026-09-30）
+  // 使うのは hold を押した直後だけ（席が書く前に前回の ⏸ を片付ける。残っていると、
+  // 前回の済んだ目印をいまのメモと読み違える＝反証役・2026-09-30）。
+  // unhold では消さない（本人がメモを見て指示を書くため・2026-11-30）
   function clearHoldMemo(name) {
     if (!/^⏸/.test(String(memos[name] || '')) || memoPending.hasOwnProperty(name)) return;
     if (name === current && !el.memo.hidden) return;
@@ -5548,15 +5537,6 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     syncMemo(current);
     api('/api/memo', { method: 'POST', body: JSON.stringify({ name: name, text: '' }) })
       .catch(function () { /* 消せなくても害はない（次の hold で上書きされる） */ });
-  }
-
-  // unhold が止まったときの案内。止まった理由で変える（反証役・2026-09-30）。
-  // 打ちかけ・! で止まったのに「続けてを送って」と言うと、入力欄からの送信（nodraft なし）が
-  // 打ちかけごと送る事故に誘導する。シェルの席には「続けて」を送らせない
-  function unholdHint(msg) {
-    if (/書きかけ/.test(msg)) return '（Mac の書きかけを片付けてから、自分で「続けて」を送ってください）';
-    if (/Claude が動いていません/.test(msg)) return '';
-    return '（席の様子を見てから、自分で「続けて」を送ってください）';
   }
 
   function setHold(name, on) {
@@ -6084,8 +6064,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     if (b.dataset.snip) { imeNote('札で字を入れた'); return insertText(b.dataset.snip); }
     // 中断の札（hold / unhold）。タブの縁の色を変える付箋。
     // 一度 hold を押したら、unhold を押すまで印は消えない（文字を送っても、席が
-    // 動き出しても降りない）。2026-09-30 から hold は Claude の席に中断の指示、
-    // unhold は再開の指示も送る（下）
+    // 動き出しても降りない）。2026-09-30 から hold は Claude の席に中断の指示を送る。
+    // unhold は 2026-11-30 から何も送らない（印を外して入力欄を開くだけ・下）
     if (b === el.khold || b === el.kunhold) {
       if (!current) return toast('送り先が選ばれていません');
       var on = b === el.khold;
@@ -6103,20 +6083,14 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       // unhold はその対（2026-09-30 本人の依頼）＝印を外し、Claude の席なら `続けて` と
       // hold のメモを送って再開させ、送れたら ⏸ のメモを消す。見張り（box・nodraft）は hold と同じ
       var seat = sessions.filter(function (s) { return s.name === current; })[0];
-      if (!on && seat && seat.kind === 'claude') {
-        var name = current;
-        setSug('');
-        // 15秒で見切る＝Mac が返事の途中で止まっても「送れたのか」が分からないままにしない
-        api('/api/send', { method: 'POST', body: JSON.stringify({
-          name: name, text: unholdText(name), enter: true, box: true, nodraft: true }) }, 15000)
-          .then(lookAgain)
-          .then(function () {
-            clearHoldMemo(name);
-            toast('中断の印を外し、再開の指示を送りました', 3000);
-          }, function (e) {
-            toast('中断の印だけ外しました。再開の指示は送れませんでした：' + e.message +
-              unholdHint(e.message), 6000);
-          });
+      // unhold は印を外して入力欄を開くだけ（2026-11-30 本人の依頼）。再開の指示は送らない
+      // ＝本人がメモを見て自分で指示を書く。⏸ のメモも消さない（書くときに読むため。
+      // 次の hold を押したときに clearHoldMemo が片付ける）。
+      // syncKeys で入力欄の readOnly はもう外れているので、押した手の流れのまま focus する
+      // （iPhone は押した直後でないとキーボードを出さない）
+      if (!on) {
+        el.cmd.focus();
+        toast('中断の印を外しました', 2000);
         return;
       }
       if (on && seat && seat.kind === 'claude') {
