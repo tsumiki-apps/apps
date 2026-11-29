@@ -6223,7 +6223,12 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       if (!screenQueued) return toast('待っている指示はありません');
       b.disabled = true;
       b.classList.remove('sent'); b.classList.add('sending');
-      return sendKeys(b.dataset.keys.split(' '))
+      var sending = sendKeys(b.dataset.keys.split(' '));
+      // 席が無いとき sendKeys は Promise を返さない（トーストだけ）＝輪を回し続けないよう元に戻す
+      if (!sending || typeof sending.then !== 'function') {
+        b.classList.remove('sending'); b.disabled = false; return;
+      }
+      return sending
         .then(function () {
           // 届いた＝✓ を1.2秒だけ出す（失敗のときは出さない＝トーストが知らせる）
           b.classList.remove('sending'); b.classList.add('sent');
