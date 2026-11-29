@@ -202,28 +202,53 @@ const server = http.createServer(async (req, res) => {
 
 // ------------------------------------------------------------------ iPhone用
 let tsChild = null;
+let iphoneHelloT = null;   // 起動1.2秒後の案内。すぐ Ctrl-C したら片付けの最中に走らないよう消す
+// tailscale への問い合わせは同期＝固まると Node ごと止まり Ctrl-C も効かなくなる。2秒で打ち切る（反証役）
+const TS_OPT = { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' };
 function serveStatusHas8787() {
   try {
-    const out = execFileSync(TS, ['--socket=' + SOCK, 'serve', 'status'], { encoding: 'utf8' });
+    const out = execFileSync(TS, ['--socket=' + SOCK, 'serve', 'status'], TS_OPT);
     return out.includes('127.0.0.1:8787');
   } catch (e) { return null; }   // 分からなかった
 }
 
-function stopIphone() {
-  if (!tsChild) return;
-  tsChild.kill('SIGINT');
+// 終わるときの片付け（Ctrl-C・kill・ターミナルを閉じた・落ちた）。
+// iPhone への通り道（tailscale serve の子）が無ければその場で終わる
+// （前は何もせず return していた＝合図を握りつぶして止まらず、ポートを持ったまま残った・2026-11-30）。
+// 子があれば止めて、**子が終わってから**本番の通り道（/ → 8787）が無事か確かめて終わる。
+// 子が3秒で終わらなければ SIGKILL で落としてから確かめる（孤児にしない）。
+// 片付けている間の2回目の合図は無視する（確認を飛ばさない。問い合わせは2秒で打ち切るので必ず終わる）
+let stopping = false;
+function shutdown(code) {
+  if (stopping) return;
+  stopping = true;
+  clearTimeout(iphoneHelloT);
+  const child = tsChild;
   tsChild = null;
-  // ⚠️ 本番の通り道（/ → 8787）を巻き添えにしていないか、必ず見て帰る
-  setTimeout(() => {
+  if (!child || child.exitCode !== null || child.signalCode !== null) process.exit(code || 0);
+  let checked = false;
+  const check = () => {
+    if (checked) return;
+    checked = true;
+    clearTimeout(hard);
+    // ⚠️ 本番の通り道（/ → 8787）を巻き添えにしていないか、必ず見て帰る
     const ok = serveStatusHas8787();
     if (ok === false) {
       console.log('\n⚠️ 本番の通り道が消えています。戻してください:');
       console.log(`   ${TS} --socket=${SOCK} serve --bg --http=80 http://127.0.0.1:8787`);
     } else if (ok) {
       console.log('\n本番の通り道（/ → 8787）は無事です');
+    } else {
+      console.log('\n本番の通り道が無事か確かめられませんでした（tailscale serve status を見てください）');
     }
-    process.exit(0);
-  }, 600);
+    process.exit(code || 0);
+  };
+  const hard = setTimeout(() => {
+    try { child.kill('SIGKILL'); } catch (e) {}
+    setTimeout(check, 300);
+  }, 3000);
+  child.once('exit', check);
+  child.kill('SIGINT');
 }
 
 // 前の稽古場が残っていると、素の node は英語の山を吐いて止まる。
@@ -235,7 +260,7 @@ server.on('error', (e) => {
     console.error(`別のポートで開くなら: REHEARSAL_PORT=8791 node bin/auth_rehearsal.js ${CASE}`);
     process.exit(2);
   }
-  throw e;
+  shutdown(1);   // 想定外のサーバーの失敗でも、iPhone への通り道を片付けてから終わる
 });
 
 server.listen(PORT, '127.0.0.1', () => {
@@ -255,10 +280,11 @@ server.listen(PORT, '127.0.0.1', () => {
     tsChild = spawn(TS, ['--socket=' + SOCK, 'serve', '--http=' + PORT, 'http://127.0.0.1:' + PORT],
       { stdio: 'ignore' });
     tsChild.on('error', () => { console.log('  （tailscale serve を動かせませんでした）'); tsChild = null; });
-    setTimeout(() => {
+    iphoneHelloT = setTimeout(() => {
+      if (stopping) return;
       let host = '';
       try {
-        host = execFileSync(TS, ['--socket=' + SOCK, 'status', '--json'], { encoding: 'utf8' });
+        host = execFileSync(TS, ['--socket=' + SOCK, 'status', '--json'], TS_OPT);
         host = JSON.parse(host).Self.DNSName.replace(/\.$/, '');
       } catch (e) { host = ''; }
       if (host) console.log('  iPhone で見る: http://' + host + ':' + PORT + '/?t=' + TOKEN);
@@ -273,5 +299,10 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 });
 
-process.on('SIGINT', stopIphone);
-process.on('SIGTERM', stopIphone);
+process.on('SIGINT', () => shutdown(0));
+process.on('SIGTERM', () => shutdown(0));
+process.on('SIGHUP', () => shutdown(0));   // ターミナルを閉じた
+process.on('uncaughtException', (e) => {   // 落ちても通り道を残さない
+  console.error(e);
+  shutdown(1);
+});
