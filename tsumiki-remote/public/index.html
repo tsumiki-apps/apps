@@ -2983,15 +2983,23 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   // **番号は Mac の並び順のまま**（i は sessions の位置）＝位置だけ動く（例：1 2 4 5 3）。
   // 番号で席を呼ぶので、hold のたびに番号が変わらないように。unhold すれば元の位置に戻る。
   // 判定は statusOf（押した直後の holdWish も含む）＝押した瞬間に動く。寄せた中の順は元の順
-  var tabsOrderSig = '';
+  var tabsOrderSig = '', tabsCurHeld = null, tabsCurName = '';
   function renderTabButtons() {
     el.tabs.innerHTML = '';
-    var order = sessions.map(function (s, i) { return { s: s, i: i }; });
-    order = order.filter(function (o) { return statusOf(o.s) !== 'paused'; })
-      .concat(order.filter(function (o) { return statusOf(o.s) === 'paused'; }));
+    // statusOf は holdWish を捨てる副作用があるので、席ごとに1回だけ呼んで振り分ける
+    var live = [], held = [], curHeld = false;
+    sessions.forEach(function (s, i) {
+      var p = statusOf(s) === 'paused';
+      (p ? held : live).push({ s: s, i: i });
+      if (s.name === current) curHeld = p;
+    });
+    var order = live.concat(held);
     var osig = order.map(function (o) { return o.s.name; }).join('\u0001');
-    var moved = tabsOrderSig && osig !== tabsOrderSig;
-    tabsOrderSig = osig;
+    // 送るのは「選んでいる席そのものの hold が変わって並びが動いた」ときだけ
+    // （ほかの席の増減・hold では送らない＝指で送って見ていた列が勝手に戻らないように・反証役）
+    var moved = tabsOrderSig && osig !== tabsOrderSig && tabsCurHeld !== null && tabsCurHeld !== curHeld &&
+      tabsCurName === current;
+    tabsOrderSig = osig; tabsCurHeld = curHeld; tabsCurName = current;
     order.forEach(function (o) {
       var s = o.s, i = o.i;
       var b = document.createElement('button');
@@ -3034,10 +3042,16 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       };
       el.tabs.appendChild(b);
     });
-    // 並びが変わったら、選んでいる札が横の流れの外へ消えないよう見える所まで送る（nearest＝見えていれば動かない）
+    // 選んでいる札が hold／unhold で動いたら、横の流れの外へ消えないよう見える所まで送る（見えていれば動かない）。
+    // scrollIntoView は使わない＝キーボードが出ている iPhone でページごと動かしうる（反証役）。横の scrollLeft だけ触る
     if (moved) {
       var sel = el.tabs.querySelector('.tab[aria-selected="true"]');
-      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (sel) {
+        // 見えている位置の差で測る（offsetLeft は祖先の位置次第で基準がずれる）
+        var a = sel.getBoundingClientRect(), n = el.tabs.getBoundingClientRect(), pad = 14;
+        if (a.left - pad < n.left) el.tabs.scrollLeft -= n.left - a.left + pad;
+        else if (a.right + pad > n.right) el.tabs.scrollLeft += a.right - n.right + pad;
+      }
     }
     var add = document.createElement('button');
     add.className = 'tab add';
@@ -6158,7 +6172,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         var hm = vv.match(CMD_HEAD);
         // 前の字とくっつかない（先頭のコマンドの直後なら insertAtCaret が空白を足すので、ここでは足さない＝二重にしない）
         if (pos > 0 && !/\s/.test(vv.charAt(pos - 1)) && !(hm && pos <= hm[0].length)) sn = ' ' + sn;
-        if (typeof pe === 'number' && pe < vv.length && !/\s/.test(vv.charAt(pe))) sn = sn + ' ';   // 後ろの字ともくっつかない
+        // 後ろの字とも（先頭のコマンド名の中なら insertAtCaret が名前の後ろへ回すので足さない）
+        if (typeof pe === 'number' && pe < vv.length && !/\s/.test(vv.charAt(pe)) && !(hm && pos <= hm[0].length)) sn = sn + ' ';
       }
       return insertAtCaret(sn);
     }
