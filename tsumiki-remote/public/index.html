@@ -2979,9 +2979,21 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     renderTabsRest(!keep);
   }
 
+  // hold 中（中断）の席の札は右端へ寄せる（2026-11-30 本人の依頼・案1）。
+  // **番号は Mac の並び順のまま**（i は sessions の位置）＝位置だけ動く（例：1 2 4 5 3）。
+  // 番号で席を呼ぶので、hold のたびに番号が変わらないように。unhold すれば元の位置に戻る。
+  // 判定は statusOf（押した直後の holdWish も含む）＝押した瞬間に動く。寄せた中の順は元の順
+  var tabsOrderSig = '';
   function renderTabButtons() {
     el.tabs.innerHTML = '';
-    sessions.forEach(function (s, i) {
+    var order = sessions.map(function (s, i) { return { s: s, i: i }; });
+    order = order.filter(function (o) { return statusOf(o.s) !== 'paused'; })
+      .concat(order.filter(function (o) { return statusOf(o.s) === 'paused'; }));
+    var osig = order.map(function (o) { return o.s.name; }).join('\u0001');
+    var moved = tabsOrderSig && osig !== tabsOrderSig;
+    tabsOrderSig = osig;
+    order.forEach(function (o) {
+      var s = o.s, i = o.i;
       var b = document.createElement('button');
       var st = shownStatus(s);
       var orb = ORB_STATE[st];
@@ -3022,6 +3034,11 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       };
       el.tabs.appendChild(b);
     });
+    // 並びが変わったら、選んでいる札が横の流れの外へ消えないよう見える所まで送る（nearest＝見えていれば動かない）
+    if (moved) {
+      var sel = el.tabs.querySelector('.tab[aria-selected="true"]');
+      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     var add = document.createElement('button');
     add.className = 'tab add';
     // 文字を出さないので、読み上げ用の名前はここで補う
