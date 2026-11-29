@@ -2743,6 +2743,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       if (lastText === null) {
         lastText = '';
         el.out.textContent = 'この作業場所の内容は保存されていません。つながったら出ます。';
+        screenQueued = false;   // 画面が無い席に「今すぐ送る」を出さない
+        syncKeys();
       }
       return;
     }
@@ -3078,6 +3080,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     if (!el.memo.hidden) closeMemo();   // 打ちかけの欄を、前の席のまま持ち越さない
     current = name;
     lastText = null;   // 別のセッションに切り替えたら描き直す
+    screenQueued = false;   // 前の席の「待ちあり」を持ち越さない（描き直しが来ない席で出っぱなしになる・反証役）
     setSug('');        // 前の席の候補を、切り替えた先に持ち越さない
     wantWide = false;  // 幅の借りっぱなしを持ち越さない（切り替えた先はまず実測の幅で）
     sentWide = false;
@@ -5229,7 +5232,12 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     screenBoxWaiting = boxNearEnd;
     // 送った指示が「Queued」で待たされているか（画面の下の案内で見る）。
     // 下のほうだけ見る＝履歴に残った古い案内で出しっぱなしにしない
-    screenQueued = /ctrl\+x ctrl\+s to send now/i.test(lines.slice(-30).join('\n'));
+    // 行の形まで見る（「⎿ Queued · ctrl+x ctrl+s to send now」だけの行）＝返答の中で
+    // この文を引用しただけでは立てない。素のシェルの席では立てない（C-s が出力を止めうる）
+    var qSeat = sessions.filter(function (s) { return s.name === current; })[0];
+    screenQueued = !!qSeat && qSeat.kind === 'claude' && lines.slice(-30).some(function (l) {
+      return /^\s*[└⎿]?\s*Queued\s*·\s*ctrl\+x ctrl\+s to send now\s*$/i.test(l);
+    });
     // 押せるのは一番下の枠だけ。履歴に残った古い枠まで押せると、
     // 遡って読んでいるつもりが、いまの質問に答えてしまう
     dlgs.forEach(function (de, k) {
@@ -5995,8 +6003,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     var st = cur ? statusOf(cur) : '';
     el.khold.hidden = st === 'paused';
     // 待っている指示があるときだけ ⏎ の場所に「今すぐ送る」を出す
-    el.ksendnow.hidden = !screenQueued;
-    el.kenter.hidden = screenQueued;
+    // 許可の箱・質問パネルが出ている間は交代しない＝決めるのに ⏎ が要る（反証役）
+    var qShow = screenQueued && !p && !screenBoxWaiting;
+    el.ksendnow.hidden = !qShow;
+    el.kenter.hidden = qShow;
     el.kunhold.hidden = st !== 'paused';
     syncHeld(st === 'paused');
   }
@@ -6187,7 +6197,15 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         });
     }
     // 2つ続けて押すキー（ctrl+x → ctrl+s）。1つずつ送る。失敗は sendKeys がトーストで出す
-    if (b.dataset.keys) return sendKeys(b.dataset.keys.split(' ')).catch(function () {});
+    // 連打よけ＝送っている間は押せない（C-x C-x C-s C-s と混ざると別の組み合わせになる）。
+    // 途中で失敗したら Esc で打ちかけの C-x を消す（残すと次の ⏎ や数字が組みに取られる）
+    if (b.dataset.keys) {
+      if (b.disabled) return;
+      b.disabled = true;
+      return sendKeys(b.dataset.keys.split(' '))
+        .catch(function () { if (current) api('/api/key', { method: 'POST', body: JSON.stringify({ name: current, key: 'Escape' }) }).catch(function () {}); })
+        .then(function () { setTimeout(function () { b.disabled = false; }, 800); });
+    }
     if (b.dataset.key) return sendKey(b.dataset.key);
     if (!b.dataset.text) return;
     if (p) {
