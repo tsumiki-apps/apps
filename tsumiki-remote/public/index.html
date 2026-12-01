@@ -1354,6 +1354,22 @@
      スマホと同じく「絵の札の段」と「esc〜4 の段」に分ける（.kbr を出す。区切りの高さで6pxあけ、row-gap は0） */
   @media (min-width:600px) and (max-width:1279px) and (min-height:600px){
     #keys{row-gap:0} #keys .kbr{display:block;flex-basis:100%;height:6px} }
+  /* 上段の2枚のページ（2026-12-01 本人が案1「ドット」を選んだ）。スマホ縦だけ横に流し、1枚ずつ止める。
+     1枚目の7つで幅を決め（間4px×6）、2枚目の3つも同じ幅で左に寄せる＝めくっても札の大きさが変わらない。
+     段の間は .kbr の代わりに点の行（12px）が受け持つ＝上の段と下の段の間が6px広がる（本人承知の案のとおり）。
+     戻す＝この2つの塊と、HTML の #kpager / .kpage / #kdots の箱、点を動かす JS を外す */
+  @media (max-width:599px){
+    #kpager{flex:0 0 100%;display:flex;gap:4px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;
+      scrollbar-width:none;overscroll-behavior-x:contain}
+    #kpager::-webkit-scrollbar{display:none}
+    #kpager .kpage{flex:0 0 100%;display:flex;column-gap:4px;scroll-snap-align:start;scroll-snap-stop:always}
+    #keys #kpager .kpage>button{flex:0 0 calc((100% - 24px) / 7)}
+    #kdots{flex:0 0 100%;display:flex;justify-content:center;align-items:center;gap:6px;height:12px}
+    #kdots i{width:5px;height:5px;border-radius:50%;background:var(--idle)}
+    #kdots i.on{background:var(--dim)}
+    #keys .kbr{display:none}
+  }
+  @media (min-width:600px){ #kpager,#kpager .kpage{display:contents} #kdots{display:none} }
   /* 14: 圏外の帯＝「Mac に届きません」＋最後に届いた時刻＋再接続ボタン */
   #stale .sm{display:block;line-height:1.45;flex:1 1 auto;min-width:0}
   #stale .sm i{display:block;font-style:normal;opacity:.75}
@@ -1435,6 +1451,12 @@
     id="dmemo" class="memobox" type="text" maxlength="200" aria-label="この席のメモ" hidden
     autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
   <div id="keys">
+    <!-- 上段は2枚のページ（2026-12-01 本人が4案から案1「ドット」を選んだ）。札が10個になり 375 で1つ約30pxまで縮んだため、
+         制作のときだけ使う3つ（タイル資料・Aa・SF Symbols）を2枚目へ。左フリックで2枚目、点2つで今のページを示す。
+         モックは使う回数が多い（約20回）ので1枚目に残した。横に流すのはスマホ縦（600未満）だけ＝広い画面では
+         .kpager / .kpage を display:contents にして今までどおり1列に並ぶ（並びは 今すぐ送る の後ろにタイル・Aa・SF）。
+         押した処理は #keys にまとめて付いている＝箱で包んでも動く -->
+    <div id="kpager"><div class="kpage">
     <button id="kperm" aria-label="画面操作の許可を入力欄に入れる"><svg viewBox="0 0 24 24" fill="none"
       stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect
       x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/></svg></button>
@@ -1456,29 +1478,6 @@
       stroke-linejoin="round" aria-hidden="true"><path
       d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 1.9-.9 1.9-1.9 0-.6-.3-1-.6-1.4-.3-.4-.6-.8-.6-1.4 0-1 .8-1.9 1.9-1.9H17a3.5 3.5 0 0 0 3.5-3.5c0-3.8-3.8-6.9-8.5-6.9z"/><circle
       cx="7.6" cy="11.2" r="1.1"/><circle cx="10.4" cy="7.4" r="1.1"/><circle cx="15" cy="7.6" r="1.1"/></svg></button>
-    <!-- タイル資料（2026-12-01 本人の依頼）。Apple (RED) の資料の「作り方・デザイン・構成」を気に入り、すぐ呼べるようにした札。
-         絵は本人が4案から選んだ「タイル4枚（線）」。置き場所はパレット（モック）の右。題を書いてから押す使い方。
-         手順の正本は Vault の Playbooks/tile-deck-format.md（文が長くなりすぎないよう、細かい作り方はそちらに置いて読ませる）。
-         書き出しは PDF・PNG と後から編集できる Keynote は頼んだときだけ（同日、PNG から PDF に本人が変更）。出典・確認日の注記は資料に入れない（同日・本人の追加）。
-         PDF は 1920×1080pt（同日・本人の依頼。Chrome のままだと 1440×810pt で Keynote にドラッグすると75%に縮む。export.py が書き出すときだけ4/3倍にする。deck.html を pt に書き換えると二重に拡大されるので「pxのまま」と添えた。一言が長いと反証役に言われ、括弧の中は最小限にした）。これで上段が8つ＝320 で札の幅は約34px -->
-    <button class="ksnip" data-snip="調べて、タイル資料の型（~/ObsidianVault/Playbooks/tile-deck-format.md）で資料にしてください。公式の情報と写真をふんだんに使い、16:9のタイル敷き詰め・6枚前後（表紙／一覧と価格／違い／数字／関連／知っておくこと）。出典・画像クレジット・確認日などの注記は資料の中に入れず、出典のURLは報告に書いてください。文字は日本語＝SF Hello +JP、英語＝SF Hello（見本の Noto Sans JP の link は外す）。反証役2人で直してから、型の export.py でPDFに書き出してください（1920×1080pt＝Keynoteで等倍。deck.html はpxのまま）。PNGと、後から編集できるKeynoteは頼んだときだけ" title="タイル資料にする" aria-label="「タイル資料にする」一言を入力欄に入れる"><svg
-      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-      stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="8" height="10" rx="1.6"/><rect
-      x="13" y="3.5" width="8" height="5" rx="1.6"/><rect x="13" y="10.5" width="8" height="10" rx="1.6"/><rect
-      x="3" y="15.5" width="8" height="5" rx="1.6"/></svg></button>
-    <!-- フォント指定（2026-12-01 本人の依頼）。制作中に「SF Hello と SF Hello +JP を使って」と頼む札。絵は本人が4案から選んだ「Aa」。
-         置き場所はタイル資料の右。名前は ~/Library/Fonts の SFHello.ttc / SFHelloJP.ttc の正式名（"SF Hello" / "SF Hello +JP"）。
-         英語を先に書く＝英字・数字は SF Hello、日本語だけ +JP。iPhone や他人の端末には無いので、公開物は先に一言もらう -->
-    <button class="ksnip" data-snip="文字のフォントは、日本語＝SF Hello +JP、英語・数字＝SF Hello にしてください（このMacに入っています。CSS は font-family: &quot;SF Hello&quot;, &quot;SF Hello +JP&quot;, sans-serif の順）。見本や型にある別のフォント（Noto Sans JP など）の link は外し、PDF・画像にしたら SF Hello が入っているか確かめてください。外に公開するHTMLでは見る人の端末にないので、そのときは先に一言ください" title="SF Hello を使って" aria-label="「SF Hello を使って」一言を入力欄に入れる"><svg
-      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-      stroke-linejoin="round" aria-hidden="true"><path d="M2.5 19.5 8 4.5l5.5 15M4.6 14h6.8"/><circle
-      cx="17.6" cy="15.9" r="3.4"/><path d="M21 12.5v7"/></svg></button>
-    <!-- SF Symbols を使って（2026-12-01 本人の依頼）。アイコンを自作の線画や絵文字でなく SF Symbols にしてもらう札。置き場所は Aa の右。
-         絵は本人が「SF Symbols の何かのイラストを」と言い、本物の記号4つから選んだ square.on.circle（上の .ksym）。
-         HTML には SF Symbols の SVG が無い＝Swift で書き出した画像を入れる道を文に書いた（この Mac で書き出せることを確認ずみ）。
-         Apple の機器向けの記号なので、公開物に使うときは先に一言もらう -->
-    <button class="ksnip" data-snip="アイコンは SF Symbols を使ってください（このMacに SF Symbols.app と書体が入っています）。Swift・Macアプリは Image(systemName:)／NSImage(systemSymbolName:) で、HTML・資料は記号の名前を確かめてから Swift で書き出した画像（PNG 3倍）を入れてください。自作の線画や絵文字で代わりにしないで、使った記号の名前は報告に書いてください。SF Symbols は Apple の機器向けの物なので、外に公開する物に使うときは先に一言ください" title="SF Symbols を使って" aria-label="「SF Symbols を使って」一言を入力欄に入れる"><span
-      class="ksym" aria-hidden="true"></span></button>
     <!-- 保存版に移行（2026-09-30 本人の指示）。受け取り口（04_つみきリモート制作物）の物を仕上がった置き場へ移す一言 -->
     <button class="ksnip" data-snip="保存版に移行して" title="保存版に移行して" aria-label="「保存版に移行して」を入力欄に入れる"><svg
       viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -1509,6 +1508,32 @@
     <button id="ksendnow" class="ksnip off" data-keys="C-x C-s" title="待っている指示を今すぐ送る" aria-label="待っている指示を今すぐ送る（ctrl+x ctrl+s）"><svg
       viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
       stroke-linejoin="round" aria-hidden="true"><path d="M4 6l6 6-6 6"/><path d="M11 6l6 6-6 6"/><path d="M20 5v14"/></svg></button>
+    </div><div class="kpage" aria-label="2枚目の札">
+    <!-- タイル資料（2026-12-01 本人の依頼）。Apple (RED) の資料の「作り方・デザイン・構成」を気に入り、すぐ呼べるようにした札。
+         絵は本人が4案から選んだ「タイル4枚（線）」。置き場所はパレット（モック）の右。題を書いてから押す使い方。
+         手順の正本は Vault の Playbooks/tile-deck-format.md（文が長くなりすぎないよう、細かい作り方はそちらに置いて読ませる）。
+         書き出しは PDF・PNG と後から編集できる Keynote は頼んだときだけ（同日、PNG から PDF に本人が変更）。出典・確認日の注記は資料に入れない（同日・本人の追加）。
+         PDF は 1920×1080pt（同日・本人の依頼。Chrome のままだと 1440×810pt で Keynote にドラッグすると75%に縮む。export.py が書き出すときだけ4/3倍にする。deck.html を pt に書き換えると二重に拡大されるので「pxのまま」と添えた。一言が長いと反証役に言われ、括弧の中は最小限にした）。これで上段が8つ＝320 で札の幅は約34px -->
+    <button class="ksnip" data-snip="調べて、タイル資料の型（~/ObsidianVault/Playbooks/tile-deck-format.md）で資料にしてください。公式の情報と写真をふんだんに使い、16:9のタイル敷き詰め・6枚前後（表紙／一覧と価格／違い／数字／関連／知っておくこと）。出典・画像クレジット・確認日などの注記は資料の中に入れず、出典のURLは報告に書いてください。文字は日本語＝SF Hello +JP、英語＝SF Hello（見本の Noto Sans JP の link は外す）。反証役2人で直してから、型の export.py でPDFに書き出してください（1920×1080pt＝Keynoteで等倍。deck.html はpxのまま）。PNGと、後から編集できるKeynoteは頼んだときだけ" title="タイル資料にする" aria-label="「タイル資料にする」一言を入力欄に入れる"><svg
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+      stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="8" height="10" rx="1.6"/><rect
+      x="13" y="3.5" width="8" height="5" rx="1.6"/><rect x="13" y="10.5" width="8" height="10" rx="1.6"/><rect
+      x="3" y="15.5" width="8" height="5" rx="1.6"/></svg></button>
+    <!-- フォント指定（2026-12-01 本人の依頼）。制作中に「SF Hello と SF Hello +JP を使って」と頼む札。絵は本人が4案から選んだ「Aa」。
+         置き場所はタイル資料の右。名前は ~/Library/Fonts の SFHello.ttc / SFHelloJP.ttc の正式名（"SF Hello" / "SF Hello +JP"）。
+         英語を先に書く＝英字・数字は SF Hello、日本語だけ +JP。iPhone や他人の端末には無いので、公開物は先に一言もらう -->
+    <button class="ksnip" data-snip="文字のフォントは、日本語＝SF Hello +JP、英語・数字＝SF Hello にしてください（このMacに入っています。CSS は font-family: &quot;SF Hello&quot;, &quot;SF Hello +JP&quot;, sans-serif の順）。見本や型にある別のフォント（Noto Sans JP など）の link は外し、PDF・画像にしたら SF Hello が入っているか確かめてください。外に公開するHTMLでは見る人の端末にないので、そのときは先に一言ください" title="SF Hello を使って" aria-label="「SF Hello を使って」一言を入力欄に入れる"><svg
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+      stroke-linejoin="round" aria-hidden="true"><path d="M2.5 19.5 8 4.5l5.5 15M4.6 14h6.8"/><circle
+      cx="17.6" cy="15.9" r="3.4"/><path d="M21 12.5v7"/></svg></button>
+    <!-- SF Symbols を使って（2026-12-01 本人の依頼）。アイコンを自作の線画や絵文字でなく SF Symbols にしてもらう札。置き場所は Aa の右。
+         絵は本人が「SF Symbols の何かのイラストを」と言い、本物の記号4つから選んだ square.on.circle（上の .ksym）。
+         HTML には SF Symbols の SVG が無い＝Swift で書き出した画像を入れる道を文に書いた（この Mac で書き出せることを確認ずみ）。
+         Apple の機器向けの記号なので、公開物に使うときは先に一言もらう -->
+    <button class="ksnip" data-snip="アイコンは SF Symbols を使ってください（このMacに SF Symbols.app と書体が入っています）。Swift・Macアプリは Image(systemName:)／NSImage(systemSymbolName:) で、HTML・資料は記号の名前を確かめてから Swift で書き出した画像（PNG 3倍）を入れてください。自作の線画や絵文字で代わりにしないで、使った記号の名前は報告に書いてください。SF Symbols は Apple の機器向けの物なので、外に公開する物に使うときは先に一言ください" title="SF Symbols を使って" aria-label="「SF Symbols を使って」一言を入力欄に入れる"><span
+      class="ksym" aria-hidden="true"></span></button>
+    </div></div>
+    <div id="kdots" aria-hidden="true"><i class="on"></i><i></i></div>
     <span class="kbr" aria-hidden="true"></span>
     <button data-key="Escape">esc</button>
     <button id="khold">hold</button>
@@ -6182,6 +6207,16 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   // 文の途中の /apple-memo も Claude Code はスキル名として拾う（そのとき席に「スキルを呼ぶか」の案内が付く）。
   // ただし先頭のときほど確実ではない（呼ばれなかったら先頭に置き直す）。前の文が引数として渡るかは未確認。
   // 前後の字にくっつくと名前として読まれないので、前・後ろが空白・改行・端でなければ空白を1つ挟む
+  // 上段の2枚のページの点（2026-12-01）。横に流れるのはスマホ縦だけ＝広い画面では動かず、点も隠れている
+  (function () {
+    var pg = document.getElementById('kpager'), dots = document.querySelectorAll('#kdots i');
+    if (!pg || dots.length < 2) return;
+    pg.addEventListener('scroll', function () {
+      var n = pg.scrollLeft > pg.clientWidth / 2 ? 1 : 0;
+      dots[0].classList.toggle('on', n === 0);
+      dots[1].classList.toggle('on', n === 1);
+    }, { passive: true });
+  })();
   el.keys.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
