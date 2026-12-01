@@ -202,7 +202,7 @@ Mac なら `Tab`（または `→`）で入力欄に入れて `Enter` で送る2
 | 虫めがね＋チェック | 反証役にかけて |
 | パレット | デザインモックを3〜4案・比較画像1枚・縦横比・形式は作るものに合わせて全案でそろえる・選ぶまで本体に手を入れない一言（`data-snip` 参照） |
 | タイル4枚 | 調べて、タイル資料の型（Vault `Playbooks/tile-deck-format.md`）で資料に・公式の情報と写真・16:9・6枚前後の構成・出典・画像クレジット・確認日の注記は資料の中に入れない（出典のURLは報告に書く）・文字は日本語＝SF Hello +JP・英語＝SF Hello（2026-12-01 本人の依頼。型の Playbook も同じ日に変更）・反証役2人・型の export.py でPDFに書き出す（1920×1080pt＝Keynoteで等倍・deck.html はpxのまま。2026-12-01 本人の依頼で追加：1440×810pt だと75%に縮むため）・PNGと後から編集できるKeynoteは頼んだときだけ（2026-12-01 本人の依頼。絵は4案から本人が選んだ「タイル4枚（線）」） |
-| Aa | フォントを日本語＝SF Hello +JP・英語と数字＝SF Hello に（CSS は "SF Hello", "SF Hello +JP", sans-serif の順）・見本や型の別フォントの link は外す・PDFや画像で SF Hello が入ったか確かめる・公開するHTMLは見る人の端末に無いので先に一言（2026-12-01 本人の依頼。絵は4案から本人が選んだ Aa。タイル資料の右） |
+| Aa | フォントを日本語＝SF Hello +JP・英語と数字＝SF Hello に・日本語の文中の英単語・英字・数字も SF Hello（`font_check.py` で1文字ずつ確かめる・2026-12-01 本人が追加）（CSS は "SF Hello", "SF Hello +JP", sans-serif の順）・見本や型の別フォントの link は外す・PDFや画像で SF Hello が入ったか確かめる・公開するHTMLは見る人の端末に無いので先に一言（2026-12-01 本人の依頼。絵は4案から本人が選んだ Aa。タイル資料の右） |
 | square.on.circle（本物の SF Symbols・PNG を mask で使う） | アイコンは SF Symbols で（Swift・Macアプリは Image(systemName:)／NSImage(systemSymbolName:)、HTML・資料は記号の名前を確かめて Swift で書き出した PNG 3倍）・自作の線画や絵文字で代わりにしない・使った記号の名前を報告に・公開物に使うときは先に一言（2026-12-01 本人の依頼。絵は本物の記号4つから本人が選んだ。Aa の右） |
 | 下向き矢印の箱 | 保存版に移行して |
 | Apple のロゴ | `/apple-memo`（Appleメモに追加） |
