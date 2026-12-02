@@ -123,6 +123,9 @@ h2{font-size:17px;font-weight:700;line-height:1.4}
 .tip{position:absolute;z-index:3;background:var(--tip);color:var(--tip-ink);border-radius:12px;padding:8px 12px;
   font-size:13px;line-height:1.5;max-width:min(270px,100%);pointer-events:none;box-shadow:0 8px 24px -12px var(--sh-2)}
 .tip .td{color:var(--tip-sub);font-size:12px}
+.tipc{display:flex;flex-direction:column;gap:2px;margin-top:8px;padding:8px 12px;border-radius:12px;background:var(--surface-2);font-size:14px;line-height:1.5}
+.plg{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink-mid)}.plg span{display:inline-flex;align-items:center;gap:5px}.plg .on{color:var(--ink);font-weight:700}
+.tipc .td{color:var(--ink-soft);font-size:12px}.tipc .tc{white-space:pre-wrap;overflow-wrap:anywhere}
 .tip .tc{font-weight:500;font-size:14px;margin:2px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tip .tv{display:grid;grid-template-columns:auto auto;gap:0 12px;font-variant-numeric:tabular-nums}
 .tip .tv .on{font-weight:700}
@@ -1136,7 +1139,7 @@ function yScale(vals, allVals){
 }
 function screenSVG(dates, W){
   const col=colors(false);
-  const L=34, R=14, B=26, T=10, H=260, ph=H-T-B;
+  const L=34, R=14, B=26, T=30, H=280, ph=H-T-B;
   const d0=dayNum(dates[0]), span=Math.max(1,dayNum(dates[dates.length-1])-d0);
   const px = d => L + (dates.length===1 ? (W-L-R)/2 : (dayNum(d)-d0)*(W-L-R)/span);
   const vis=SER.filter(([g,i])=>ui.on.has(g+i)||isHi(g,i));
@@ -1168,8 +1171,33 @@ function screenSVG(dates, W){
   dates.forEach(d=>{ const e=db.entries[d]; if(!e.c || e.show===false) return;
     const v=e[st.g]?.[st.hi]; const y = v==null ? T+ph : py(v);
     s += `<circle cx="${px(d)}" cy="${y}" r="7" fill="${col.surface}" stroke="${col.mark}" stroke-width="2"/><circle cx="${px(d)}" cy="${y}" r="2.6" fill="${col.mark}"/>`; });
-  if(st.tipDate && dates.includes(st.tipDate)) s += `<line x1="${px(st.tipDate)}" x2="${px(st.tipDate)}" y1="${T}" y2="${T+ph}" stroke="${col.soft}" stroke-width="1" stroke-dasharray="2 3"/>`;
+  if(st.tipDate && dates.includes(st.tipDate)) s += tapMarks(st.tipDate, vis, px, py, T, ph, W, L, R, col);
   return {svg:s+'</svg>', px, py, T, ph, H};
+}
+/* タップした日：縦線・各線の点・数字の札（同じ値の線は1枚にまとめる）・上に日付 */
+function tapMarks(d, vis, px, py, T, ph, W, L, R, col){
+  const e=db.entries[d], X=px(d), ink=css('--ink'), l2=css('--line-2'), s2=css('--surface-2'), paper=css('--paper');
+  let s = `<rect x="${X-10}" y="${T}" width="20" height="${ph}" rx="6" fill="${s2}"/>`;
+  s += `<line x1="${X}" x2="${X}" y1="${T}" y2="${T+ph}" stroke="${ink}" stroke-width="1.5"/>`;
+  const its=vis.map(([g,i])=>({g,i,v:e[g]?.[i]})).filter(o=>o.v!=null).sort((a,b)=>b.v-a.v||(isHi(b.g,b.i)-isHi(a.g,a.i)));
+  const grp=[]; its.forEach(o=>{ const l=grp[grp.length-1]; if(l && l.v===o.v) l.ss.push(o); else grp.push({v:o.v,y0:py(o.v),ss:[o]}); });
+  const GAP=24, top=T+10, bot=T+ph-10;
+  grp.forEach((G,k)=>{ G.y = Math.max(G.y0, k? grp[k-1].y+GAP : top); });
+  for(let k=grp.length-1;k>=0;k--){ const lim = k===grp.length-1 ? bot : grp[k+1].y-GAP; if(grp[k].y>lim) grp[k].y=lim; }
+  grp.forEach(G=>G.ss.forEach(o=>{ const on=isHi(o.g,o.i);
+    s += `<circle cx="${X}" cy="${py(o.v)}" r="${on?5.5:4}" fill="${css(serVar(o.g,o.i))}" stroke="${col.surface}" stroke-width="2"/>`; }));
+  const left = X > L + (W-L-R)/2;
+  grp.forEach(G=>{
+    const n=G.ss.length, txt=G.v+'', w=14+n*9+txt.length*8+6, h=22, on=G.ss.some(o=>isHi(o.g,o.i));
+    const bx = left ? X-14-w : X+14, ax = left ? X-14 : X+14;
+    s += `<line x1="${left?X-5:X+5}" y1="${py(G.v)}" x2="${ax}" y2="${G.y}" stroke="${col.soft}" stroke-width="1"/>`;
+    s += `<rect x="${bx}" y="${G.y-h/2}" width="${w}" height="${h}" rx="${h/2}" fill="${col.surface}" stroke="${on?ink:l2}" stroke-width="${on?1.5:1}"/>`;
+    G.ss.forEach((o,j)=>{ s += `<circle cx="${bx+11+j*9}" cy="${G.y}" r="3.6" fill="${css(serVar(o.g,o.i))}"/>`; });
+    s += `<text x="${bx+w-8}" y="${G.y+4.5}" text-anchor="end" font-size="13" font-weight="700" fill="${ink}" style="font-variant-numeric:tabular-nums">${txt}</text>`;
+  });
+  const lab=mdw(d), cw=lab.length*12+16, cx=Math.max(L+cw/2, Math.min(X, W-R-cw/2));
+  s += `<rect x="${cx-cw/2}" y="2" width="${cw}" height="22" rx="11" fill="${ink}"/><text x="${cx}" y="17.5" text-anchor="middle" font-size="12" fill="${paper}">${esc(lab)}</text>`;
+  return s;
 }
 /* ---------- グラフ（画面） ---------- */
 const plot = $('#plot');
@@ -1181,32 +1209,22 @@ function renderChart(){
   const W = Math.max(240, Math.round(plot.getBoundingClientRect().width)||320);
   const r = screenSVG(dates, W);
   geo = {dates, ...r, W};
-  plot.innerHTML = r.svg;
+  const vis=SER.filter(([g,i])=>ui.on.has(g+i)||isHi(g,i));
+  plot.innerHTML = r.svg + `<div class="plg" aria-hidden="true">${vis.map(([g,i])=>`<span${isHi(g,i)?' class="on"':''}>${swHTML(g,i)}${esc((g==='a'&&i===0)?'Total':GROUPS[g].name[0]+' '+GROUPS[g].m[i].en)}</span>`).join('')}</div>`;
   if(st.tipDate && dates.includes(st.tipDate)) showTip(st.tipDate);
 }
 function nearest(x){
   let best=null, bd=1e9; for(const d of geo.dates){ const dx=Math.abs(geo.px(d)-x); if(dx<bd){bd=dx;best=d;} } return best;
 }
 function showTip(d){
-  const e = db.entries[d]; const G=GROUPS[st.g];
-  const tip = document.createElement('div'); tip.className='tip';
-  let h = `<div class="td">${mdw(d)}</div>`;
-  if(e.c && e.show!==false) h += `<div class="tc">${esc(e.c)}</div>`;
-  const vis=SER.filter(([g,i])=>ui.on.has(g+i)||isHi(g,i)); let pg='';
-  h += `<div class="t3">` + vis.map(([g,i])=>{ const v=e[g]?.[i]; const c=isHi(g,i)?'on':''; let x=''; if(!(g==='a'&&i===0) && g!==pg){ x=`<span class="gl">${GROUPS[g].name}</span>`; } pg=(g==='a'&&i===0)?'':g;
-    return x+`<i class="swb" aria-hidden="true">${swHTML(g,i)}</i><span class="${c}">${esc((g==='a'&&i===0)?'Total':GROUPS[g].m[i].en)}</span><span class="${c}" style="text-align:right">${v==null?'—':v+'%'}</span>`; }).join('') + `</div>`;
-  tip.innerHTML = h;
-  plot.querySelector('.tip')?.remove();
-  plot.appendChild(tip);
-  const X = geo.px(d), v = e[st.g]?.[st.hi]; const Y = v==null ? geo.T+geo.ph : geo.py(v);
-  const tw = tip.offsetWidth, th = tip.offsetHeight;
-  let left, top;
-  if(X + 14 + tw <= geo.W || X - 14 - tw >= 0){ left = (X + 14 + tw <= geo.W && X < geo.W/2) || X - 14 - tw < 0 ? X + 14 : X - 14 - tw; top = Math.max(0, Math.min(Y - th/2, geo.H - th)); }
-  else { left = Math.max(0, Math.min(X - tw/2, geo.W - tw)); top = Y + 14; if(top + th > geo.H + 8) top = Math.max(0, Y - th - 14); }
-  tip.style.left = left+'px'; tip.style.top = top+'px';
+  const e = db.entries[d]; plot.querySelector('.tipc')?.remove();
+  if(!(e.c && e.show!==false)) return;
+  const c=document.createElement('div'); c.className='tipc';
+  c.innerHTML=`<span class="td">${mdw(d)}</span><span class="tc">${esc(e.c)}</span>`;
+  plot.appendChild(c);
 }
 plot.addEventListener('click', ev=>{
-  if(!geo) return;
+  if(!geo || !ev.target.closest('svg')) return;
   const rect = plot.getBoundingClientRect();
   const x = (ev.clientX-rect.left) * geo.W/rect.width;
   const d = nearest(x);
