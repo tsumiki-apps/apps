@@ -120,21 +120,11 @@ h2{font-size:17px;font-weight:700;line-height:1.4}
 .plot{position:relative;width:100%;touch-action:pan-y}
 .plot svg{display:block;width:100%;overflow:visible}
 .plot text{font-family:inherit}
-.tip{position:absolute;z-index:3;background:var(--tip);color:var(--tip-ink);border-radius:12px;padding:8px 12px;
-  font-size:13px;line-height:1.5;max-width:min(270px,100%);pointer-events:none;box-shadow:0 8px 24px -12px var(--sh-2)}
-.tip .td{color:var(--tip-sub);font-size:12px}
 .tipc{display:flex;flex-direction:column;gap:2px;margin-top:8px;padding:8px 12px;border-radius:12px;background:var(--surface-2);font-size:14px;line-height:1.5}
-.plg{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink-mid)}.plg span{display:inline-flex;align-items:center;gap:5px}.plg .on{color:var(--ink);font-weight:700}
+.plg{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink-mid)}.plg span{display:inline-flex;align-items:center;gap:5px}.plg .on{color:var(--ink);font-weight:700}.plg .g{flex-basis:100%;font-weight:400;font-size:12px;color:var(--ink-soft);margin-top:2px}
 .tipc .td{color:var(--ink-soft);font-size:12px}.tipc .tc{white-space:pre-wrap;overflow-wrap:anywhere}
-.tip .tc{font-weight:500;font-size:14px;margin:2px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
-.tip .tv{display:grid;grid-template-columns:auto auto;gap:0 12px;font-variant-numeric:tabular-nums}
-.tip .tv .on{font-weight:700}
-.tip .t3{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 8px;align-items:center;font-variant-numeric:tabular-nums}
-.tip .t3 .gl{grid-column:1/-1;color:var(--tip-sub);font-size:12px;margin-top:4px}
-.tip .t3 .on{font-weight:700}
 .sw{display:inline-block;width:16px;height:0;border-top:3px solid;border-radius:2px;flex:none}
 .sw.dsh{border-top-style:dashed}
-.tip .swb{display:inline-flex;align-items:center;justify-content:center;width:22px;height:12px;border-radius:4px;background:var(--surface)}.tip .swb .sw{width:16px}
 .serchips small{font-size:12px;font-weight:700;color:var(--hi)}
 .plot-sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-mid);margin:0 2px 6px;min-height:20px}
 #serBtn[aria-expanded="true"]{background:var(--surface-2);color:var(--ink)}
@@ -1210,7 +1200,10 @@ function renderChart(){
   const r = screenSVG(dates, W);
   geo = {dates, ...r, W};
   const vis=SER.filter(([g,i])=>ui.on.has(g+i)||isHi(g,i));
-  plot.innerHTML = r.svg + `<div class="plg" aria-hidden="true">${vis.map(([g,i])=>`<span${isHi(g,i)?' class="on"':''}>${swHTML(g,i)}${esc((g==='a'&&i===0)?'Total':GROUPS[g].name[0]+' '+GROUPS[g].m[i].en)}</span>`).join('')}</div>`;
+  let pg='';
+  plot.innerHTML = r.svg + `<div class="plg" aria-hidden="true">${vis.map(([g,i])=>{ const tot=g==='a'&&i===0; let h='';
+    if(!tot && g!==pg){ h=`<b class="g">${esc(GROUPS[g].name)}</b>`; pg=g; }
+    return h+`<span${isHi(g,i)?' class="on"':''}>${swHTML(g,i)}${esc(tot?'Total':GROUPS[g].m[i].en)}</span>`; }).join('')}</div><p class="vh" style="overflow:hidden" aria-live="polite" id="tapSay"></p>`;
   if(st.tipDate && dates.includes(st.tipDate)) showTip(st.tipDate);
 }
 function nearest(x){
@@ -1218,6 +1211,7 @@ function nearest(x){
 }
 function showTip(d){
   const e = db.entries[d]; plot.querySelector('.tipc')?.remove();
+  const say=$('#tapSay'); if(say) say.textContent = mdw(d)+'：'+SER.filter(([g,i])=>ui.on.has(g+i)||isHi(g,i)).map(([g,i])=>{ const v=e[g]?.[i]; return serName(g,i)+' '+(v==null?'記録なし':v+'%'); }).join('、');
   if(!(e.c && e.show!==false)) return;
   const c=document.createElement('div'); c.className='tipc';
   c.innerHTML=`<span class="td">${mdw(d)}</span><span class="tc">${esc(e.c)}</span>`;
