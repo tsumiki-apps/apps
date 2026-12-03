@@ -16,10 +16,10 @@ description: 本人が毎週作る仕事の法人向けニュースレター（B
 - 週の中（2026-12-03 本人の指示で Kawasaki と同じ3つに）：
   - `00_素材/` … 本人が PDF などをまとめて入れる（**中は分けない**＝2026-12-03 本人）。中身を読んで、お知らせ・資料・研修は「知っておきたいこと」、お客様事例は「成功事例」に振り分け、今後の予定と注目ポイント（いちばん大事な1件）は私が判断して作る
   - `01_レビュー/` … 見せた版（`_v1`・`_v2`…）
-  - `02_完成品/` … 決まった版（`.key` と見本 `.png`）
+  - `02_完成品/` … 決まった版＝`Keynote/` と `PDF/`（無ければ作る。見本の PNG は入れない）
 - 道具：親の `_道具/`
   - `build.py <作業フォルダ>` … 作業フォルダの `content.py`・`img/`・`icon/` から pptx を組み、`~/Pictures/biznl/BizNewsLetter_<号>.pptx` に出す（高さは中身から自動）
-  - `conv.applescript <pptx> <key> <書き出しフォルダ>` … Keynote で開いて「警告」を閉じ、.key に保存して PNG に書き出す
+  - `conv.applescript <pptx> <key> <書き出しフォルダ> <pdf>` … Keynote で開いて「警告」を閉じ、.key に保存して PNG に書き出し、4つ目を渡すと PDF も書き出す（画質 Best・1ページ＝1200×縦の長さ pt）
   - `sym.swift`（SF Symbols → 色つき PNG：`sym <名前> <hex> <out.png>`）・`pdf2txt.swift`（PDF の文字を抜く）
   - `見本_010/` … #010 の `content.py`（中身の書き方の見本）と写真・アイコン
 
@@ -41,7 +41,8 @@ description: 本人が毎週作る仕事の法人向けニュースレター（B
 5. 写真＝Newsroom の公式写真（`apple.com/newsroom/rss-feed.rss` → 記事の `*_big.jpg.large_2x.jpg`）を `img/` に。合う製品写真が無い話はストアやチームの写真で代える。アイコン＝SF Symbols を色帯と同じ色で `icon/` に
 6. `build.py` → `conv.applescript` → 書き出した PNG を縦に分けて全部目で見る（タイルの数字が2行に折れていないか・アイコンの重なり・語や製品名の途中の折り返し・1字だけの行）。直すところは `LS` や言い回しで
 7. 日本語は**反証役（hansho-yaku）に見せてから出す**（#010 で本人が依頼。意味のずれ・数字の「約」・比べる相手の抜けなどが見つかった）
-8. `01_レビュー/` に `_v1` で置き、`tsumiki_out.py` の置き場にも置いて SendUserFile。本人が「完成」と言ったら `02_完成品/` へ
+8. **送るのは毎回 .key と .pdf の2つ**（2026-12-03 本人。Kawasaki と同じ）。本人は iPhone の幅で読む＝縦長の PNG は左右に大きな余白が出るので渡さない（PNG は自分の見た目の確認用＝scratchpad だけ）。PDF は書体が埋め込まれ、横幅いっぱいで縦にスクロールして読める。書体の埋め込みは `strings <pdf> | grep FontName` で SFHello／SFHelloJP を確かめる
+9. `01_レビュー/` に `_v1` で置き、`tsumiki_out.py` の置き場にも置いて SendUserFile。本人が「完成」と言ったら `02_完成品/Keynote/`・`02_完成品/PDF/` へ
 
 ## 2. 見た目（build.py に入っている）
 - 横1200・縦は中身しだい。書体は SFHelloJP／SFHello だけ（見出し 36pt Medium・本文 18pt Regular・ラベル 12pt Semibold・題字 SFHello-Bold 84pt）
