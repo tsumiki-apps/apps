@@ -46,13 +46,22 @@ header{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-heig
 .stage canvas{
   display:block;width:100%;height:auto;border-radius:12px;
   border:1px solid var(--line-2);background:var(--surface);
-  touch-action:none;
+  touch-action:pan-y;   /* プレビューの上でも縦にスクロールできるように（写真を動かすのは .ph.live だけ） */
 }
 /* 写真の位置合わせのグリッド（プレビューだけ・画像には焼かない）。写真枠＝x48 y48 984×984／1920×1080 */
 .cvbox{position:relative}
-.grid{position:absolute;left:calc(1px + (100% - 2px)*.025);top:calc(1px + (100% - 2px)*.04444);width:calc((100% - 2px)*.5125);height:calc((100% - 2px)*.91111);border-radius:2.846%;pointer-events:none;opacity:.55;transition:opacity .2s}
-.grid[hidden]{display:none}
+.ph{position:absolute;left:calc(1px + (100% - 2px)*.025);top:calc(1px + (100% - 2px)*.04444);width:calc((100% - 2px)*.5125);height:calc((100% - 2px)*.91111);pointer-events:none}
+.ph.live{pointer-events:auto;touch-action:none;cursor:grab}
+.grid{position:absolute;inset:0;pointer-events:none;border-radius:2.846%;opacity:.6;transition:opacity .2s}
+.grid[hidden],.ph button[hidden]{display:none}
 .grid.on{opacity:1}
+/* 写真枠の真ん中の＋（写真を選ぶ）と、左上の×（写真を外す） */
+.ph button{pointer-events:auto;position:absolute;border:0;padding:0;min-width:0;display:grid;place-items:center;background:none;cursor:pointer}
+.ph .add{left:50%;top:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;border:1.5px solid rgba(255,255,255,.7)} /* 色ok: 黒い写真枠の上に置く白 */
+.ph .add svg{width:30px;height:30px;stroke-width:2}
+.ph .del{left:0;top:0;width:44px;height:44px}
+.ph .del span{width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;box-shadow:0 0 0 1px rgba(255,255,255,.5)} /* 色ok: どの写真の上でも見える×の地 */
+.ph .del svg{width:16px;height:16px;stroke-width:2.4}
 .grid i{position:absolute;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.35)} /* 色ok: どんな写真の上でも見える白い線 */
 .grid .v1,.grid .v2{top:0;bottom:0;width:1px}.grid .v1{left:33.333%}.grid .v2{left:66.667%}
 .grid .h1,.grid .h2{left:0;right:0;height:1px}.grid .h1{top:33.333%}.grid .h2{top:66.667%}
@@ -70,6 +79,9 @@ input[type=text],input[type=date],textarea{
   padding:10px 12px;min-height:44px;
 }
 textarea{resize:vertical;min-height:88px;line-height:1.5}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;height:44px;line-height:22px;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
+input[type=date]::-webkit-calendar-picker-indicator{margin:0}
 textarea.en{background:var(--surface-2)}
 input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -87,8 +99,6 @@ button:disabled{opacity:.5;cursor:default}
 .sw{display:flex;gap:8px;flex-wrap:wrap}
 .sw button{width:44px;height:44px;padding:0;border-radius:9999px;border:3px solid transparent}
 .sw button[aria-pressed=true]{border-color:var(--ink)}
-#gridBtn[aria-pressed=false]{color:var(--ink-soft)}
-#gridBtn[aria-pressed=false] .icon{opacity:.5}
 .sw button span{width:26px;height:26px;border-radius:9999px;display:block}
 input[type=range]{width:100%;height:44px;font-size:16px;accent-color:var(--accent)}
 .status{font-size:13px;color:var(--ink-soft);min-height:20px}
@@ -114,23 +124,17 @@ input[type=range]{width:100%;height:44px;font-size:16px;accent-color:var(--accen
     <section class="stage">
       <div class="cvbox">
         <canvas id="cv" width="1920" height="1080" aria-label="カードのプレビュー"></canvas>
-        <div class="grid" id="grid" aria-hidden="true"><i class="v1"></i><i class="v2"></i><i class="h1"></i><i class="h2"></i><b></b></div>
+        <div class="ph" id="ph">
+          <div class="grid" id="grid" aria-hidden="true" hidden><i class="v1"></i><i class="v2"></i><i class="h1"></i><i class="h2"></i><b></b></div>
+          <button class="add" id="pickPhoto" aria-label="写真を選ぶ"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="del" id="clearPhoto" aria-label="写真を外す" hidden><span><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></button>
+        </div>
+        <input type="file" id="photoFile" accept="image/*" class="hidden">
       </div>
-      <p class="hint" id="hint">写真をドラッグで位置合わせ</p>
+      <p class="hint" id="hint">写真枠の＋から写真を選ぶ</p>
     </section>
 
     <section class="panel">
-      <div class="card">
-        <h2><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>写真</h2>
-        <div class="row">
-          <button id="pickPhoto" class="primary"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>選ぶ</button>
-          <button id="clearPhoto" aria-label="写真を外す"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>外す</button>
-          <button id="gridBtn" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>グリッド</button>
-        </div>
-        <label class="f">拡大<input type="range" id="zoom" min="1" max="3" step="0.01" value="1"></label>
-        <input type="file" id="photoFile" accept="image/*" class="hidden">
-      </div>
-
       <div class="card">
         <label class="f">名前<input type="text" id="name" placeholder="Name" autocomplete="off"></label>
         <label class="f">日付<input type="date" id="date"></label>
@@ -334,7 +338,7 @@ function draw(){
 
   const innerW=X1-X0-K.pad*2, bodyTop=K.pad+K.icon+K.bodyGap, innerH=ch-bodyTop-K.pad;
   const fit=fitBody(innerW,innerH);
-  const hint=$('hint'); hint.textContent=fit.cut?'文が長すぎて入りきらず、最後を「…」で省いています':'写真をドラッグで位置合わせ'; hint.classList.toggle('ng',!!fit.cut);
+  const hint=$('hint'); hint.textContent=fit.cut?'文が長すぎて入りきらず、最後を「…」で省いています':(img?'1本指で移動・2本指で拡大縮小':'写真枠の＋から写真を選ぶ'); hint.classList.toggle('ng',!!fit.cut);
   // 中身（丸＋見出し＋本文）を札の上下の真ん中に。2枚とも同じ位置から始めて見出しの高さをそろえる
   const bodyH=n=>n?fit.c+(n-1)*fit.lh+Math.round(fit.s*.24):0;
   const blockH=K.icon+K.bodyGap+Math.max(bodyH(fit.b.length),bodyH(fit.i.length));
@@ -356,10 +360,9 @@ function draw(){
   });
 }
 let raf=0; const redraw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(draw);syncGrid()};
-// グリッドは写真があるときだけ。動かしている間は濃く
-const GKEY='recognition_card_grid';
-let gridOn=localStorage.getItem(GKEY)!=='0', gridT=0;
-function syncGrid(){const g=$('grid');if(!g)return;g.hidden=!(gridOn&&img);$('gridBtn').setAttribute('aria-pressed',String(gridOn))}
+// グリッドは写真があるあいだ常に出す（動かしている間は濃く）。＋と×も写真の有無で切り替え
+let gridT=0;
+function syncGrid(){const g=$('grid');if(!g)return;g.hidden=!img;$('ph').classList.toggle('live',!!img);$('pickPhoto').hidden=!!img;$('clearPhoto').hidden=!img}
 function gridPulse(){const g=$('grid');g.classList.add('on');clearTimeout(gridT);gridT=setTimeout(()=>{if(!drag)g.classList.remove('on')},900)}
 
 // ---------- 写真 ----------
@@ -375,35 +378,63 @@ $('photoFile').onchange=e=>{
     const m=2000, r=Math.min(1,m/Math.max(im.width,im.height));
     const c=document.createElement('canvas'); c.width=Math.round(im.width*r); c.height=Math.round(im.height*r);
     c.getContext('2d').drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(url);
-    S.zoom=1;S.px=.5;S.py=.5;$('zoom').value=1;
+    S.zoom=1;S.px=.5;S.py=.5;
     setPhoto(c.toDataURL('image/jpeg',.9)); save();
   };
   im.onerror=()=>toast('この写真は読み込めませんでした');
   im.src=url; e.target.value='';
 };
-$('clearPhoto').onclick=()=>{setPhoto(null);save()};
-$('zoom').oninput=e=>{S.zoom=+e.target.value;redraw();gridPulse()};
-$('gridBtn').onclick=()=>{gridOn=!gridOn;try{localStorage.setItem(GKEY,gridOn?'1':'0')}catch(e){};syncGrid()};
-$('zoom').onchange=save;
+$('clearPhoto').onclick=()=>{pts.clear();drag=null;S.zoom=1;S.px=.5;S.py=.5;setPhoto(null);save()};
 
-// ドラッグで写真の位置合わせ
-let drag=null;
-function toCanvas(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,k:W/r.width}}
-cv.addEventListener('pointerdown',e=>{
-  if(!img)return; const p=toCanvas(e),P=L.photo;
-  if(p.x<P.x||p.x>P.x+P.w||p.y<P.y||p.y>P.y+P.h)return;
-  drag={x:p.x,y:p.y,px:S.px,py:S.py}; cv.setPointerCapture(e.pointerId); $('grid').classList.add('on');
-});
-cv.addEventListener('pointermove',e=>{
-  if(!drag)return; const p=toCanvas(e),P=L.photo;
-  const sc=Math.max(P.w/img.width,P.h/img.height)*S.zoom;
+// 指で写真の位置合わせ：1本＝移動、2本＝ピンチで拡大縮小。Mac はトラックパッドのピンチ／ホイール
+const ZMIN=1, ZMAX=4;
+let drag=null; const pts=new Map();
+function toCanvas(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+function inPhoto(p){const P=L.photo;return p.x>=P.x&&p.x<=P.x+P.w&&p.y>=P.y&&p.y<=P.y+P.h}
+function gesture(){   // いまの指から「中点」と「2本の距離」
+  const a=[...pts.values()], m={x:a.reduce((s,q)=>s+q.x,0)/a.length,y:a.reduce((s,q)=>s+q.y,0)/a.length};
+  return {m,d:a.length>1?Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y):0};
+}
+function startGesture(){const g=gesture();drag={m:g.m,d:g.d,px:S.px,py:S.py,z:S.zoom}}
+function applyMove(dx,dy,z){   // 中点の動き dx,dy（canvas座標）と、新しい拡大率 z
+  if(!img||!drag)return;
+  const P=L.photo, sc=Math.max(P.w/img.width,P.h/img.height)*z;
   const ex=img.width*sc-P.w, ey=img.height*sc-P.h;
-  if(ex>0)S.px=Math.min(1,Math.max(0,drag.px-(p.x-drag.x)/ex));
-  if(ey>0)S.py=Math.min(1,Math.max(0,drag.py-(p.y-drag.y)/ey));
+  S.zoom=z;
+  S.px=ex>0?Math.min(1,Math.max(0,drag.px-dx/ex)):.5;
+  S.py=ey>0?Math.min(1,Math.max(0,drag.py-dy/ey)):.5;
   redraw();
+}
+// 写真枠の上の .ph（写真があるときだけ live）で指を受ける。枠の外はふつうにスクロールできる
+const ph=$('ph');
+ph.addEventListener('pointerdown',e=>{
+  if(!img||e.target.closest('button')||pts.size>=2)return;   // ×ボタンと3本目の指は無視
+  pts.set(e.pointerId,toCanvas(e)); try{ph.setPointerCapture(e.pointerId)}catch(_){}
+  startGesture(); $('grid').classList.add('on');
 });
-const endDrag=()=>{if(drag){drag=null;save();gridPulse()}};
-cv.addEventListener('pointerup',endDrag); cv.addEventListener('pointercancel',endDrag);
+ph.addEventListener('pointermove',e=>{
+  if(!drag||!pts.has(e.pointerId))return; pts.set(e.pointerId,toCanvas(e));
+  const g=gesture(), z=drag.d&&g.d?Math.min(ZMAX,Math.max(ZMIN,drag.z*g.d/drag.d)):drag.z;
+  applyMove(g.m.x-drag.m.x,g.m.y-drag.m.y,z);
+});
+const endDrag=e=>{
+  if(!pts.delete(e.pointerId))return;
+  if(pts.size)startGesture(); else {drag=null;save();gridPulse()}
+};
+ph.addEventListener('pointerup',endDrag); ph.addEventListener('pointercancel',endDrag);
+// iPhone：2本指でページ全体が拡大されないように。Mac の Safari：トラックパッドのピンチはここで届く
+let gz=null;
+document.addEventListener('gesturestart',e=>{e.preventDefault(); gz=(img&&!pts.size&&ph.contains(e.target))?S.zoom:null},{passive:false});
+document.addEventListener('gesturechange',e=>{e.preventDefault(); if(gz==null||pts.size)return;
+  drag={m:{x:0,y:0},d:0,px:S.px,py:S.py,z:S.zoom}; applyMove(0,0,Math.min(ZMAX,Math.max(ZMIN,gz*e.scale))); drag=null; $('grid').classList.add('on')},{passive:false});
+document.addEventListener('gestureend',e=>{e.preventDefault(); if(gz!=null){gz=null;save();gridPulse()}},{passive:false});
+let wheelT=0;
+ph.addEventListener('wheel',e=>{
+  if(!img)return; e.preventDefault();
+  drag={m:{x:0,y:0},d:0,px:S.px,py:S.py,z:S.zoom};
+  applyMove(0,0,Math.min(ZMAX,Math.max(ZMIN,S.zoom*Math.exp(-e.deltaY*(e.ctrlKey?.01:.002)))));
+  drag=null; $('grid').classList.add('on'); clearTimeout(wheelT); wheelT=setTimeout(()=>{save();gridPulse()},300);
+},{passive:false});
 
 // ---------- 翻訳 ----------
 async function translate(text){
@@ -493,7 +524,7 @@ $('newCard').onclick=()=>{
   Object.assign(S,{name:'',bJa:'',bEn:'',iJa:'',iEn:'',zoom:1,px:.5,py:.5});
   ['name','bJa','bEn','iJa','iEn'].forEach(id=>$(id).value='');
   ['bSt','iSt'].forEach(id=>$(id).textContent='');
-  $('zoom').value=1; S.date=todayISO(); $('date').value=S.date;
+  S.date=todayISO(); $('date').value=S.date;
   setPhoto(null); randomColor(); save();
 };
 
@@ -585,7 +616,6 @@ $('date').value=S.date;
 $('date').oninput=e=>{S.date=e.target.value;redraw()};
 $('name').value=S.name;
 $('name').oninput=e=>{S.name=e.target.value;redraw();save()};
-$('zoom').value=S.zoom;
 bindPair('bJa','bEn','bSt','bJa','bEn');
 bindPair('iJa','iEn','iSt','iJa','iEn');
 if(S.photo)setPhoto(S.photo);
