@@ -154,7 +154,7 @@ input[type=range]{width:100%;height:44px;font-size:16px;accent-color:var(--accen
         <h2><svg class="icon" viewBox="0 0 24 24"><path d="M5 19L11 5l6 14M7.5 14h7"/></svg>フォント</h2>
         <div class="status" id="fontSt"></div>
         <button id="pickFont">ファイルを読み込む</button>
-        <input type="file" id="fontFile" accept=".otf,.ttf,.woff,.woff2,font/*" multiple class="hidden">
+        <input type="file" id="fontFile" multiple class="hidden">
       </div>
     </section>
   </div>
@@ -483,7 +483,8 @@ function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onu
 async function idbAll(){const d=await idb();return new Promise(res=>{const out=[];const c=d.transaction('f').objectStore('f').openCursor();c.onsuccess=()=>{const k=c.result;if(k){out.push([k.key,k.value]);k.continue()}else res(out)};c.onerror=()=>res(out)})}
 async function idbPut(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('f','readwrite');t.objectStore('f').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
 function faceOf(name){
-  const n=name.toLowerCase(), jp=/jp/.test(n);
+  const n=name.toLowerCase(), jp=/jp/.test(n), m=n.match(/#(\d{3})$/);
+  if(m)return {family:jp?'SF Hello +JP':'SF Hello', weight:m[1]};   // .ttc から取り出した面（キーの末尾に太さ）
   // 太さはファイル名から（SemiBold を Bold と取り違えない）
   const w=/semi-?bold|demi/.test(n)?'600':/extra-?bold|ultra-?bold/.test(n)?'800':/heavy|black/.test(n)?'900':/bold/.test(n)?'700':/medium/.test(n)?'500':/light|thin/.test(n)?'300':'400';
   return {family:jp?'SF Hello +JP':'SF Hello', weight:w};
@@ -516,11 +517,33 @@ function fontStatus(){
   redraw();
 }
 $('pickFont').onclick=()=>$('fontFile').click();
+// .ttc（いくつもの太さが1つに入った書体）から、まっすぐな 400〜700 だけを1つずつの書体に切り出す
+function splitTTC(buf){
+  const v=new DataView(buf); if(v.getUint32(0)!==0x74746366)return null;   // 'ttcf'
+  const out=[], n=v.getUint32(8), a4=x=>(x+3)&~3;
+  for(let i=0;i<n;i++){
+    const off=v.getUint32(12+4*i), nt=v.getUint16(off+4), t=[];
+    for(let j=0;j<nt;j++){const r=off+12+16*j;t.push({tag:v.getUint32(r),cs:v.getUint32(r+4),o:v.getUint32(r+8),len:v.getUint32(r+12)})}
+    const os2=t.find(x=>x.tag===0x4F532F32); if(!os2)continue;
+    const w=v.getUint16(os2.o+4), it=v.getUint16(os2.o+62)&1;
+    if(it||![400,500,600,700].includes(w)||out.some(f=>f.weight===w))continue;
+    const hdr=12+16*nt, nb=new ArrayBuffer(hdr+t.reduce((s,x)=>s+a4(x.len),0)), d=new DataView(nb), u=new Uint8Array(nb);
+    u.set(new Uint8Array(buf,off,12),0); let pos=hdr;
+    t.forEach((x,j)=>{const r=12+16*j;d.setUint32(r,x.tag);d.setUint32(r+4,x.cs);d.setUint32(r+8,pos);d.setUint32(r+12,x.len);u.set(new Uint8Array(buf,x.o,x.len),pos);pos+=a4(x.len)});
+    out.push({weight:w,buf:nb});
+  }
+  return out;
+}
 $('fontFile').onchange=async e=>{
   const fs=[...e.target.files]; let n=0;
   for(const f of fs){
-    try{const buf=await f.arrayBuffer(); await register(f.name,buf); await idbPut(f.name,buf); n++}
-    catch(err){toast(f.name+' は読み込めませんでした')}
+    try{
+      const buf=await f.arrayBuffer(), faces=splitTTC(buf);
+      if(faces){
+        if(!faces.length)throw 0;
+        for(const fc of faces){const k=f.name+'#'+fc.weight; await register(k,fc.buf); await idbPut(k,fc.buf); n++}
+      }else{await register(f.name,buf); await idbPut(f.name,buf); n++}
+    }catch(err){toast(f.name+' は読み込めませんでした')}
   }
   e.target.value=''; if(n)toast(n+'個のフォントを読み込みました'); fontStatus();
 };
