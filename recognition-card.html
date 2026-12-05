@@ -79,7 +79,7 @@ button:disabled{opacity:.5;cursor:default}
 .sw button{width:44px;height:44px;padding:0;border-radius:9999px;border:3px solid transparent}
 .sw button[aria-pressed=true]{border-color:var(--ink)}
 .sw button span{width:26px;height:26px;border-radius:9999px;display:block}
-input[type=range]{width:100%;height:44px;accent-color:var(--accent)}
+input[type=range]{width:100%;height:44px;font-size:16px;accent-color:var(--accent)}
 .status{font-size:13px;color:var(--ink-soft);min-height:20px}
 .status.ok{color:var(--good-ink)}
 .status.ng{color:var(--warn-ink)}
@@ -484,26 +484,35 @@ async function idbAll(){const d=await idb();return new Promise(res=>{const out=[
 async function idbPut(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('f','readwrite');t.objectStore('f').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
 function faceOf(name){
   const n=name.toLowerCase(), jp=/jp/.test(n);
-  return {family:jp?'SF Hello +JP':'SF Hello', weight:/bold/.test(n)?'700':'400'};
+  // 太さはファイル名から（SemiBold を Bold と取り違えない）
+  const w=/semi-?bold|demi/.test(n)?'600':/extra-?bold|ultra-?bold/.test(n)?'800':/heavy|black/.test(n)?'900':/bold/.test(n)?'700':/medium/.test(n)?'500':/light|thin/.test(n)?'300':'400';
+  return {family:jp?'SF Hello +JP':'SF Hello', weight:w};
 }
 async function register(name,buf){
   const {family,weight}=faceOf(name);
   const ff=new FontFace(family,buf,{weight});
   await ff.load(); document.fonts.add(ff); return ff;
 }
-function hasSF(){
+function hasFace(fam,w,t){
   ctx.save();
-  const t='Recognition for Name 0123';
-  ctx.font='400 40px monospace'; const a=ctx.measureText(t).width;
-  ctx.font='400 40px "SF Hello",monospace'; const b=ctx.measureText(t).width;
+  ctx.font=`${w} 40px monospace`; const a=ctx.measureText(t).width;
+  ctx.font=`${w} 40px "${fam}",monospace`; const b=ctx.measureText(t).width;
   ctx.restore(); return Math.abs(a-b)>0.5;
 }
+// 英字の Regular／Bold と、日本語（+JP）を別々に確かめる
+function sfMissing(){
+  const m=[];
+  if(!hasFace('SF Hello',400,'Recognition for Name 0123'))m.push('SF Hello');
+  else if(!document.fonts.check('700 40px "SF Hello"')||!hasFace('SF Hello',700,'Recognition for Name 0123'))m.push('SF Hello の Bold');
+  if(!hasFace('SF Hello +JP',400,'行動と影響の記録'))m.push('SF Hello JP');
+  return m;
+}
 function fontStatus(){
-  const ok=hasSF();
+  const miss=sfMissing(), ok=!miss.length, none=miss.includes('SF Hello')&&miss.includes('SF Hello JP');
   $('fontPill').className='pill '+(ok?'ok':'ng');
-  $('fontPill').textContent=ok?'SF Hello':'SF Hello なし';
+  $('fontPill').textContent=ok?'SF Hello':none?'SF Hello なし':'SF Hello 一部なし';
   $('fontSt').className='status '+(ok?'ok':'ng');
-  $('fontSt').textContent=ok?'SF Hello で描いています':'この端末では SF Hello が使えません。.otf を読み込んでください';
+  $('fontSt').textContent=ok?'SF Hello で描いています':none?'この端末では SF Hello が使えません。.otf を読み込んでください':`足りない書体：${miss.join('・')}。.otf を読み込んでください`;
   redraw();
 }
 $('pickFont').onclick=()=>$('fontFile').click();
