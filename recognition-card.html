@@ -101,10 +101,10 @@ button:disabled{opacity:.5;cursor:default}
 .sw button[aria-pressed=true]{border-color:var(--ink)}
 .sw button span{width:26px;height:26px;border-radius:9999px;display:block}
 input[type=range]{width:100%;height:44px;font-size:16px;accent-color:var(--accent)}
-.status{font-size:13px;color:var(--ink-soft);min-height:20px}
+.status{font-size:13px;color:var(--ink-soft);min-height:44px;display:flex;align-items:center}
 .status.ok{color:var(--good-ink)}
 .status.ng{color:var(--warn-ink)}
-.status.retry{cursor:pointer;text-decoration:underline;min-height:44px;display:flex;align-items:center}
+.status.retry{cursor:pointer;text-decoration:underline}
 .nc{flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--surface-2);color:var(--ink);display:grid;place-items:center;cursor:pointer}
 .nc i{display:block;width:20px;height:20px;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
 .pill{font-size:13px;padding:4px 10px;border-radius:9999px;background:var(--surface-2);color:var(--ink-mid)}
@@ -442,58 +442,90 @@ ph.addEventListener('wheel',e=>{
 },{passive:false});
 
 // ---------- 翻訳 ----------
-async function fetchJson(u,ms){
+const JA_RE=/[぀-ヿ一-鿿]/;
+// 打ち切り：8秒、または外から止められたら（入力が進んだとき）
+async function fetchJson(u,outer,ms){
   const c=new AbortController(), tm=setTimeout(()=>c.abort(),ms||8000);
+  const stop=()=>c.abort(); if(outer){ if(outer.aborted)c.abort(); else outer.addEventListener('abort',stop); }
   try{ const r=await fetch(u,{signal:c.signal}); if(!r.ok)throw new Error(r.status); return await r.json(); }
-  finally{ clearTimeout(tm); }
+  finally{ clearTimeout(tm); if(outer)outer.removeEventListener('abort',stop); }
 }
-async function viaGoogle(text){
-  const j=await fetchJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=en&dt=t&q='+encodeURIComponent(text));
+async function viaGoogle(text,sig){
+  const j=await fetchJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=en&dt=t&q='+encodeURIComponent(text),sig);
   const out=(j[0]||[]).map(s=>s[0]).join(''); if(!out)throw new Error('empty'); return out;
 }
-async function viaMyMemory(text){
-  // 予備：500字までなので文ごとに分けて頼む
-  const parts=text.match(/[^。！？!?\n]+[。！？!?\n]*/g)||[text], outs=[];
-  for(const p of parts){
-    const j=await fetchJson('https://api.mymemory.translated.net/get?langpair=ja|en&q='+encodeURIComponent(p.slice(0,450)));
-    const t=j&&j.responseData&&j.responseData.translatedText;
-    if(!t||j.responseStatus!=200)throw new Error('mm'); outs.push(t);
-  }
-  return outs.join(' ');
+// 予備（MyMemory）は1回400字まで。行→文→読点→字数の順に細かくする（黙って切らない）
+function mmChunks(line){
+  const out=[];
+  const push=t=>{ if(!/[^\s。、！？!?.,・]/.test(t))return; // 記号や空白だけは送らない
+    const cs=Array.from(t); for(let i=0;i<cs.length;i+=400)out.push(cs.slice(i,i+400).join('')); };
+  (line.match(/[^。！？!?]+[。！？!?]*|[。！？!?]+/g)||[]).forEach(sen=>{
+    if(Array.from(sen).length<=400)return push(sen);
+    let buf=''; (sen.match(/[^、]+、?/g)||[]).forEach(c=>{
+      if(Array.from(buf+c).length>400){push(buf);buf=c}else buf+=c; }); push(buf);
+  });
+  return out;
 }
-// Google → 少し待ってもう一度 → 予備（MyMemory）の順に試す
-async function translate(text){
-  try{ return await viaGoogle(text); }catch(e){}
-  await new Promise(r=>setTimeout(r,700));
-  try{ return await viaGoogle(text); }catch(e){}
-  return await viaMyMemory(text);
+async function viaMyMemory(text,sig){
+  const lines=text.split('\n');
+  const done=await Promise.all(lines.map(async line=>{
+    const parts=await Promise.all(mmChunks(line).map(async p=>{
+      const j=await fetchJson('https://api.mymemory.translated.net/get?langpair=ja|en&q='+encodeURIComponent(p),sig);
+      const t=j&&j.responseData&&j.responseData.translatedText;
+      if(!t||j.responseStatus!=200||j.quotaFinished||/MYMEMORY WARNING/i.test(t)||JA_RE.test(t))throw new Error('mm');
+      return t.trim();
+    }));
+    return parts.join(' ');
+  }));
+  return done.join('\n');
+}
+// Google → 少し待ってもう一度 → 予備（MyMemory）。全体で20秒まで
+async function translate(text,sig){
+  const deadline=new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),20000));
+  const work=(async()=>{
+    try{ return {out:await viaGoogle(text,sig),spare:false}; }catch(e){ if(sig.aborted)throw e; }
+    await new Promise(r=>setTimeout(r,700)); if(sig.aborted)throw new Error('abort');
+    try{ return {out:await viaGoogle(text,sig),spare:false}; }catch(e){ if(sig.aborted)throw e; }
+    return {out:await viaMyMemory(text,sig),spare:true};
+  })();
+  return Promise.race([work,deadline]);
 }
 function bindPair(ja,en,st,kJa,kEn){
-  let t=0, seq=0;
+  let t=0, seq=0, ctrl=null, dirty=false, pending=null;
+  const el=$(st);
+  el.setAttribute('aria-live','polite');
   $(ja).value=S[kJa]; $(en).value=S[kEn];
+  const setSt=(cls,txt,tap)=>{ el.className='status'+(cls?' '+cls:'')+(tap?' retry':''); el.textContent=txt;
+    if(tap){el.setAttribute('role','button');el.tabIndex=0}else{el.removeAttribute('role');el.removeAttribute('tabindex')} };
+  const cancel=()=>{ ++seq; clearTimeout(t); if(ctrl)ctrl.abort(); ctrl=null; pending=null; };
+  const apply=out=>{ S[kEn]=out; $(en).value=out; dirty=false; save(); redraw(); };
   const run=async(v)=>{
-    const my=++seq;
+    cancel(); const my=seq; ctrl=new AbortController(); const sig=ctrl.signal;
+    setSt('','翻訳中…');
     try{
-      const out=await translate(v); if(my!==seq)return;
-      S[kEn]=out; $(en).value=out; save(); redraw();
-      $(st).className='status ok'; $(st).textContent='英語にしました（下の欄で直せます）';
+      const {out,spare}=await translate(v,sig); if(my!==seq)return;
+      if(dirty){ pending=out; setSt('ok','英語欄は手で直したので残しました（押すと新しい訳に置きかえ）',true); return; }
+      apply(out);
+      setSt('ok', spare?'予備の翻訳で英語にしました（内容を確かめてください）':'英語にしました（下の欄で直せます）');
     }catch(err){ if(my!==seq)return;
-      $(st).className='status ng retry'; $(st).textContent='翻訳できませんでした（ここを押してもう一度）';
+      setSt('ng', $(en).value.trim()?'翻訳できませんでした。英語欄は前の文のままです（押してもう一度）':'翻訳できませんでした（押してもう一度）',true);
     }
   };
-  $(st).addEventListener('click',()=>{
-    if(!$(st).classList.contains('retry'))return;
-    const v=$(ja).value.trim(); if(!v)return;
-    $(st).className='status'; $(st).textContent='翻訳中…'; run(v);
-  });
+  const tap=()=>{
+    if(!el.classList.contains('retry'))return;
+    if(pending!=null){ const out=pending; pending=null; apply(out); setSt('ok','英語にしました（下の欄で直せます）'); return; }
+    const v=$(ja).value.trim(); if(v)run(v);
+  };
+  el.addEventListener('click',tap);
+  el.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()} });
   $(ja).addEventListener('input',e=>{
-    S[kJa]=e.target.value; save(); clearTimeout(t);
+    S[kJa]=e.target.value; save(); cancel();
     const v=e.target.value.trim();
-    if(!v){S[kEn]='';$(en).value='';$(st).textContent='';redraw();save();return}
-    $(st).className='status'; $(st).textContent='翻訳中…';
+    if(!v){S[kEn]='';$(en).value='';dirty=false;setSt('','');redraw();save();return}
+    setSt('','翻訳中…');
     t=setTimeout(()=>run(v),800);
   });
-  $(en).addEventListener('input',e=>{S[kEn]=e.target.value;redraw();save()});
+  $(en).addEventListener('input',e=>{S[kEn]=e.target.value;dirty=!!e.target.value.trim();redraw();save()});
 }
 
 // ---------- 色 ----------
