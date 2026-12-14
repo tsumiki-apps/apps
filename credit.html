@@ -155,6 +155,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Hiragino San
 /* 金額は等幅数字で桁揺れを止める（tabular-nums） */
 .tx .amount,.cd-amt,.person-balance,.loan-amt,.stat .value,.hero-amount,.hero-metrics strong,.trend-bars .tb-amt,.donut-total,.month-tab .mt-amt{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
 .tx-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.bank-set{margin:10px 0 4px;font-size:13px;color:var(--sub)}.bank-set summary{min-height:44px;display:flex;align-items:center;cursor:pointer}.bank-set textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);margin-bottom:8px}
 .btn-mini{padding:4px 10px;font-size:11px;background:var(--card);border:1px solid var(--line);border-radius:6px;cursor:pointer;color:var(--text);font-family:inherit}
 .btn-mini.primary{background:var(--blue);color:var(--on);border-color:var(--blue)}
 .btn-mini.danger{color:var(--red);border-color:var(--soft-orange)}
@@ -1637,7 +1638,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Hiragino San
     <h3>明細書（画像）</h3>
     <p class="modal-sub" id="receiptSub"></p>
     <div class="receipt-wrap"><img id="receiptImg" alt="明細書プレビュー"></div>
-    <div class="receipt-hint">この画像を相手に送れます。「共有 / 保存」から LINE・メール・写真への保存ができます。</div>
+    <details class="bank-set" id="bankSet"><summary>振込先</summary><textarea id="bankInput" rows="4" placeholder="銀行名&#10;支店&#10;口座番号&#10;名義"></textarea><button class="btn" onclick="saveBank()">保存</button></details>
     <div class="actions"><button class="btn" onclick="closeReceiptModal()">閉じる</button><button class="btn btn-primary" onclick="shareReceipt()">共有 / 保存</button></div>
   </div>
 </div>
@@ -3606,7 +3607,7 @@ function renderSplitPreview(){
   const yourShare=includeSelf?(inf.amount-shares.reduce((a,b)=>a+b,0)):0;
   let line=allSame?`相手1人あたり <b>¥${(shares[0]||0).toLocaleString()}</b>`:state.splitNames.map((nm,i)=>`${escapeHtml(nm)} ¥${shares[i].toLocaleString()}`).join(' ／ ');
   el.innerHTML=`¥${inf.amount.toLocaleString()} を <b>${count}人</b>で割り勘<br>${line}<br>`+
-    (includeSelf?`あなた（こうだい）の負担：¥${yourShare.toLocaleString()}`:'あなたは全額回収（負担なし）');
+    (includeSelf?`あなたの負担：¥${yourShare.toLocaleString()}`:'あなたは全額回収（負担なし）');
 }
 
 function saveLoanFromTx(){
@@ -3701,13 +3702,15 @@ function deleteLoan(id){
 }
 
 // ===== 明細書（画像）=====
-// 受取口座（こうだい本人の口座。立て替えた相手に送る画像へ記載）
-const RECEIPT_BANK=['三井住友銀行','オリーブBlue支店（支店番号 783）','普通 0833691','名義 タカハシコウダイ'];
+// 受取口座はこの端末だけに保存（公開ファイルに書かない）。明細書の「振込先」で入力
+const BANK_KEY='creditMgr_bank';
+function getBank(){try{const a=JSON.parse(localStorage.getItem(BANK_KEY)||'[]');return Array.isArray(a)?a.slice(0,4):[];}catch(e){return [];}}
+function saveBank(){const v=document.getElementById('bankInput').value.split('\n').map(t=>t.trim()).filter(Boolean).slice(0,4);localStorage.setItem(BANK_KEY,JSON.stringify(v));const n=document.getElementById('receiptSub').dataset.name;if(n)openReceiptModal(n);toast('保存しました');}
 function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
 function ellipsisText(c,str,maxW){str=String(str||'');if(c.measureText(str).width<=maxW)return str;let s=str;while(s.length&&c.measureText(s+'…').width>maxW)s=s.slice(0,-1);return s+'…';}
 // 立て替え1件から「元のクレカ請求額」と「誰と誰で割っているか」を求める。
 // 割り勘で作ったものは保存済みメタ(splitTotal/Members)を優先。単発/手動は紐付くtxと
-// 同一txの全立て替えから推定（自分=こうだいは未割当分が残っていれば含める）。
+// 同一txの全立て替えから推定（自分は未割当分が残っていれば含める）。
 function getChargeContext(l){
   let original=(l.splitTotal!=null)?l.splitTotal:null;
   let members=Array.isArray(l.splitMembers)?l.splitMembers.slice():null;
@@ -3738,7 +3741,7 @@ function wrapText(c,str,maxW,maxLines){
   lines.push(cur);
   return lines.length?lines:[''];
 }
-function membersLabel(ctx){const a=ctx.members.slice();if(ctx.includesSelf)a.push('こうだい');return a.join('・');}
+function membersLabel(ctx){const a=ctx.members.slice();if(ctx.includesSelf)a.push('私');return a.join('・');}
 function openReceiptModal(name){
   const stats=getPersonStats().find(s=>s.name===name);if(!stats){toast('対象が見つかりません');return;}
   const items=stats.loans.map(l=>({loan:l,date:l.date,amount:getRemaining(l)}))
@@ -3747,7 +3750,8 @@ function openReceiptModal(name){
   const cv=buildReceiptCanvas(name,items);
   state.receiptCanvas=cv;
   document.getElementById('receiptImg').src=cv.toDataURL('image/png');
-  document.getElementById('receiptSub').textContent=`${name} さんへの明細書（未回収 ${items.length}件）`;
+  const sub=document.getElementById('receiptSub');sub.textContent=`${name} さんへの明細書（未回収 ${items.length}件）`;sub.dataset.name=name;
+  const bk=getBank();document.getElementById('bankInput').value=bk.join('\n');document.getElementById('bankSet').open=!bk.length;
   document.getElementById('receiptModal').classList.add('show');
 }
 function closeReceiptModal(){document.getElementById('receiptModal').classList.remove('show');state.receiptCanvas=null;document.getElementById('receiptImg').src='';}
@@ -3821,10 +3825,11 @@ function buildReceiptCanvas(name,items){
   roundRect(c,ML,y,CW,acctH,18);c.fillStyle=SURF;c.fill();c.strokeStyle=LINE;c.lineWidth=1;c.stroke();
   const bx=ML+26;let by=y+38;
   c.textAlign='left';c.fillStyle=SUB;c.font=`600 20px ${FONT}`;c.fillText('お振込先',bx,by);by+=34;
-  c.fillStyle=INK;c.font=`700 25px ${FONT}`;c.fillText(RECEIPT_BANK[0],bx,by);by+=33;
-  c.font=`400 22px ${FONT}`;c.fillText(RECEIPT_BANK[1],bx,by);by+=31;
-  c.fillText(RECEIPT_BANK[2],bx,by);by+=31;
-  c.fillText(RECEIPT_BANK[3],bx,by);y+=acctH+gap3;
+  const BK=getBank();
+  c.fillStyle=INK;c.font=`700 25px ${FONT}`;c.fillText(BK[0]||'',bx,by);by+=33;
+  c.font=`400 22px ${FONT}`;c.fillText(BK[1]||'',bx,by);by+=31;
+  c.fillText(BK[2]||'',bx,by);by+=31;
+  c.fillText(BK[3]||'',bx,by);y+=acctH+gap3;
   c.textAlign='center';c.fillStyle=SUB;c.font=`400 18px ${FONT}`;c.fillText('クレジット明細マネージャー',W/2,y+18);
   return cv;
 }
