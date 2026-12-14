@@ -193,6 +193,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
 .memo-sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .pill-sug{min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 .fb-n{font-weight:700;margin-left:2px}
+.ask-memo,.pill-sug,.btn-mini,.filter-btn{position:relative}
+.ask-memo::after,.pill-sug::after,.filter-btn::after{content:'';position:absolute;inset:-6px 0}
+.btn-mini::after{content:'';position:absolute;inset:-11px -2px}
 .fold-head{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;border:none;background:none;font:inherit;color:var(--text);cursor:pointer;text-align:left}
 .fold-head .fh-title{font-size:14px;font-weight:700;flex:1}
 .fold-head .fh-amt{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -1536,20 +1539,21 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
   <div class="tab-content" id="tab-amazon">
     <div class="card empty-state" id="amazonEmpty" style="display:none">
       <div class="es-ic"><i class="ic i-box" aria-hidden="true"></i></div>
+      <div class="es-sub">ブックマークレットで取り込み</div>
             <button class="btn btn-primary" style="margin-top:12px" onclick="openManualAmazonModal()"><i class="ic i-plus" aria-hidden="true"></i>追加</button>
     </div>
     <div class="card" id="amazonStatsCard" style="display:none">
             <div class="summary-grid">
         <div class="stat"><div class="label">注文</div><div class="value" id="amzCount">0</div></div>
-        <div class="stat highlight"><div class="label">紐付</div><div class="value" id="amzLinkedCount">0</div><div class="sub" id="amzLinkedAmount">¥0</div></div>
+        <div class="stat highlight"><div class="label">紐付け</div><div class="value" id="amzLinkedCount">0</div><div class="sub" id="amzLinkedAmount">¥0</div></div>
       </div>
     </div>
     <div class="card" id="amazonListCard" style="display:none">
       <h2><span class="vh">注文</span><span style="display:flex;gap:6px;margin-left:auto"><button class="btn ic-only" aria-label="自動紐付け" onclick="manualAutoLinkAmazon()"><i class="ic i-link" aria-hidden="true"></i></button><button class="btn ic-only" aria-label="手動で追加" onclick="openManualAmazonModal()"><i class="ic i-plus" aria-hidden="true"></i></button></span></h2>
       <div class="filter-bar">
         <button class="filter-btn active" data-amz-filter="all">全部</button>
-        <button class="filter-btn" data-amz-filter="unlinked">未</button>
-        <button class="filter-btn" data-amz-filter="linked">済</button>
+        <button class="filter-btn" data-amz-filter="unlinked">未紐付</button>
+        <button class="filter-btn" data-amz-filter="linked">紐付済</button>
         <button class="filter-btn" data-amz-filter="loaned">立替</button>
       </div>
       <div class="amz-order-list" id="amazonOrdersList"></div>
@@ -1743,7 +1747,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
       <input type="text" id="catNewInput" placeholder="新しいカテゴリ" onkeydown="if(event.key==='Enter')addCustomCategory()">
       <button class="btn btn-primary" onclick="addCustomCategory()">追加</button>
     </div>
-    <div class="cat-memory-note">同じ店名にも適用されます</div>
+    <div class="cat-memory-note">この店名の今ある明細と次回以降にも付きます</div>
     <div class="actions"><button class="btn ic-only" aria-label="閉じる" onclick="closeCatModal()"><i class="ic i-x" aria-hidden="true"></i></button></div>
   </div>
 </div>
@@ -2266,7 +2270,7 @@ async function handleCreditCSV(file){
   const billSum=(bills||[]).reduce((s,b)=>s+b.amount,0);
   const offLine=off.pairs?`\n\n請求と同額の取消がある組を ${off.pairs}組（計 ¥${off.amount.toLocaleString()}）見つけたので、明細に入れていません（差し引き0のため合計は変わりません）:\n`+off.removed.slice(0,5).map(r=>`・${r.date} ${displayMerchantName(r.desc)} ¥${r.amount.toLocaleString()}`).join('\n')+(off.removed.length>5?`\n・ほか${off.removed.length-5}組`:''):'';
   const billLine=(bills&&bills.length)?`\n\nカードが出した分割の請求が ${bills.length}件（計 ¥${billSum.toLocaleString()}）ありました。\nこれを本物の請求として数え、アプリ側の予定行はその期のぶんを取り下げています（二重計上を防ぐため）。`:'';
-  setTimeout(()=>showInfo(`新規追加: ${added}件 / 既存(変更なし): ${dup}件${fixedLine}${range}${offLine}${billLine}${instLine}${suspectLine}`,'クレカ明細を取り込みました'),50);
+  setTimeout(()=>showInfo(`新規追加: ${added}件 / 既存(変更なし): ${dup}件${fixedLine}${range}${offLine}${billLine}${instLine}${suspectLine}\n\n明細・立替・紐付けはそのままです`,'クレカ明細を取り込みました'),50);
 }
 
 // Amazon注文の取り込みはブックマークレット(amazon-import-bookmarklet.js)経由でSupabaseへ直接追記。
@@ -2711,7 +2715,7 @@ function render(){
   else if(state.currentTab==='amazon')renderAmazonTab();
   else if(state.currentTab==='loans')renderLoansTab();
   renderLoanBadge();
-  // 危険操作の期間削除は明細タブ(かつ期間あり)でだけ見せる
+  // 危険操作の期間削除はホーム／明細タブ(かつ期間あり)でだけ見せる
   const hb=document.getElementById('headCsvBtn');if(hb)hb.style.display=(state.currentTab==='home'&&Object.keys(data.months).length)?'':'none';
   const hl=document.getElementById('headLoanAdd');if(hl)hl.style.display=state.currentTab==='loans'?'':'none';
   const dmb=document.getElementById('deleteMonthBtn');
@@ -2948,15 +2952,30 @@ function recentMemos(){
   const cnt={};allCycleKeys().forEach(k=>cycleTxs(k).forEach(t=>{const n=(t.note||'').trim();if(n)cnt[n]=(cnt[n]||0)+1;}));
   return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([n])=>n);
 }
-function startMemo(id){state.memoEditId=id;renderTransactions();const el=document.getElementById('memoIn_'+id);if(el)el.focus();}
+function startMemo(id){
+  const p=state.memoEditId;
+  if(p&&p!==id){const e=document.getElementById('memoIn_'+p);const v=e?e.value.trim():'';state.memoEditId=null;if(v)saveTxNote(p,v);}
+  state.memoEditId=id;renderTransactions();const el=document.getElementById('memoIn_'+id);if(el)el.focus();}
 function commitMemo(id,v){
-  if(state.memoEditId!==id)return;
+  if(_txRendering||state.memoEditId!==id)return;
   state.memoEditId=null;
   const val=String(v||'').trim();
   if(val)saveTxNote(id,val);
   renderTransactions();
 }
+let _txRendering=false;
 function renderTransactions(){
+  const ed=state.memoEditId,el=ed?document.getElementById('memoIn_'+ed):null;
+  const draft=el?el.value:null,had=!!el&&document.activeElement===el;
+  _txRendering=true;
+  try{_renderTransactions();}finally{_txRendering=false;}
+  if(ed&&state.memoEditId===ed){
+    const n=document.getElementById('memoIn_'+ed);
+    if(!n)state.memoEditId=null;
+    else{if(draft!==null)n.value=draft;if(had)n.focus();}
+  }
+}
+function _renderTransactions(){
   const f=getVisibleTxs();
   const list=document.getElementById('txList');
   renderOffsetNote();
@@ -3120,8 +3139,8 @@ function renderTxRow(t){
   const noteTag=note?`<span class="note-mini">${escapeHtml(note)}</span>`:'';
   const vague=needsMemo(t);
   const editing=state.memoEditId===t.id;
-  const memoInline=editing?`<div class="memo-inline" onclick="event.stopPropagation()"><input id="memoIn_${t.id}" class="memo-in" placeholder="何に使った？" enterkeyhint="done" autocomplete="off" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();commitMemo('${t.id}',this.value)}" onblur="commitMemo('${t.id}',this.value)"><div class="memo-sug">${recentMemos().map(n=>`<button class="pill-sug" onpointerdown="event.preventDefault()" onclick="commitMemo('${t.id}','${escapeJs(n)}')">${escapeHtml(n)}</button>`).join('')}</div></div>`
-    :(vague&&!state.selectMode?`<button class="ask-memo" onclick="event.stopPropagation();startMemo('${t.id}')"><i class="ic i-plus" aria-hidden="true"></i>メモ</button>`:'');
+  const memoInline=editing?`<div class="memo-inline" onclick="event.stopPropagation()"><input id="memoIn_${t.id}" class="memo-in" placeholder="何に使った？" enterkeyhint="done" autocomplete="off" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();commitMemo('${t.id}',this.value)}" onblur="if(!_txRendering){const v=this.value;setTimeout(()=>commitMemo('${t.id}',v),180);}"><div class="memo-sug">${recentMemos().map(n=>`<button class="pill-sug" data-memo="${escapeHtml(n)}" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="commitMemo('${t.id}',this.dataset.memo)">${escapeHtml(n)}</button>`).join('')}</div></div>`
+    :(vague&&!state.selectMode?`<button class="ask-memo" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="event.stopPropagation();startMemo('${t.id}')"><i class="ic i-plus" aria-hidden="true"></i>メモ</button>`:'');
   const noteEdit=`<div class="tx-note-edit"><label>メモ</label><textarea rows="1" onclick="event.stopPropagation()" onchange="saveTxNote('${t.id}',this.value)">${escapeHtml(t.note||'')}</textarea></div>`;
   // 折りたたみ時は「店名 … 金額」＋薄いメタだけ。立替チップ/Amazon/操作ボタンは展開時のみ（一覧=読む / 展開=処理）
   return `<div class="${classes.join(' ')} with-ic${vague?' vague':''}" data-id="${t.id}">
@@ -3354,13 +3373,13 @@ function renderDaily(){
   const days=[];for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1))days.push(new Date(d));
   const key=d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
   const sum={};const off=offsetHiddenIds(state.currentMonth);
-  cycleTxs(state.currentMonth).filter(t=>!off.has(t.id)).forEach(t=>{const mm=String(t.date||'').match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);if(!mm)return;const k=`${mm[1]}/${mm[2].padStart(2,'0')}/${mm[3].padStart(2,'0')}`;const v=selfAmt(t);if(v>0)sum[k]=(sum[k]||0)+v;});
-  const vals=days.map(d=>sum[key(d)]||0),max=Math.max(...vals,1);
+  cycleTxs(state.currentMonth).filter(t=>!off.has(t.id)).forEach(t=>{const mm=String(t.date||'').match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);if(!mm)return;const k=`${mm[1]}/${mm[2].padStart(2,'0')}/${mm[3].padStart(2,'0')}`;sum[k]=(sum[k]||0)+selfAmt(t);});
+  const vals=days.map(d=>Math.max(sum[key(d)]||0,0)),max=Math.max(...vals,1);
   const n=days.length,W=n*10,H=70,today=key(new Date());
   const bars=vals.map((v,i)=>{const h=v?Math.max(2,v/max*H):0;const isT=key(days[i])===today;return `<rect x="${i*10+1.5}" y="${H-h}" width="7" height="${h}" rx="2" fill="${isT?'var(--accent)':'var(--p1)'}"><title>${days[i].getMonth()+1}/${days[i].getDate()} ¥${v.toLocaleString()}</title></rect>`;}).join('');
   const lab=i=>`${days[i].getMonth()+1}/${days[i].getDate()}`;
   const mi=vals.indexOf(Math.max(...vals));
-  el.innerHTML=`<div class="daily-max">最大 ${lab(mi)} ¥${vals[mi].toLocaleString()}</div><svg class="daily-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="日ごとの支出">${bars}</svg><div class="daily-axis"><span>${lab(0)}</span><span>${lab(Math.floor(n/2))}</span><span>${lab(n-1)}</span></div>`;
+  el.innerHTML=`<div class="daily-max">${vals[mi]>0?`最大 ${lab(mi)} ¥${vals[mi].toLocaleString()}`:'&nbsp;'}</div><svg class="daily-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="日ごとの支出">${bars}</svg><div class="daily-axis"><span>${lab(0)}</span><span>${lab(Math.floor(n/2))}</span><span>${lab(n-1)}</span></div>`;
 }
 function renderInstSummary(){
   const card=document.getElementById('instSummaryCard');
