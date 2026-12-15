@@ -426,6 +426,7 @@ body.has-fab{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
 .preset-btn{padding:4px 10px;font-size:11px;background:var(--bg);border:1px solid var(--line);border-radius:999px;cursor:pointer;color:var(--text);font-family:inherit}
 .person-tags{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
 .person-tag{padding:6px 13px;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:999px;cursor:pointer;color:var(--text);font-family:inherit;display:inline-flex;align-items:center}
+.person-tag{position:relative;min-height:32px}.person-tag::after{content:'';position:absolute;inset:-6px -2px}
 .person-tag.active{background:var(--soft-blue);color:var(--blue-ink);border-color:var(--soft-blue);font-weight:600}
 .person-tag .del{margin-left:7px;font-size:10px;opacity:.7}
 .tags-edit{font-size:11px;color:var(--sub);cursor:pointer;text-decoration:underline;background:none;border:none;font-family:inherit;padding:4px}
@@ -1669,7 +1670,7 @@ body.has-fab{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
 
 <!-- シート: 宛先タグの編集 -->
 <div class="modal-back sheet-back" id="tagEditSheet" style="z-index:110" onclick="if(event.target===this)closeTagEdit()">
-  <div class="modal sheet" role="dialog" aria-label="宛先の編集">
+  <div class="modal sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="宛先の編集" style="outline:none">
     <div class="ql-head"><b>宛先</b><button class="ql-x" aria-label="閉じる" onclick="closeTagEdit()"><i class="ic i-x" aria-hidden="true"></i></button></div>
     <div class="form-row ql-row"><input type="text" id="tagEditInput" class="ql-person" aria-label="名前" autocomplete="off" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveTagEdit()}"></div>
     <div class="te-actions"><button class="btn btn-danger" onclick="deleteTagEdit()">削除</button><button class="btn btn-primary ic-only" aria-label="保存" onclick="saveTagEdit()"><i class="ic i-check" aria-hidden="true"></i></button></div>
@@ -2711,8 +2712,9 @@ function renderPeopleTags(containerId,inputId){
   const c=document.getElementById(containerId);if(!c)return;
   const cur=(document.getElementById(inputId).value||'').trim();
   const names=data.people||[];
-  if(!names.length){c.innerHTML='';return;}
-  let html=names.map(n=>`<button type="button" class="person-tag ${n===cur?'active':''}" onclick="pickPersonTag('${escapeJs(n)}','${inputId}','${containerId}')">${escapeHtml(n)}${peopleTagEditMode?`<span class="del" onclick="event.stopPropagation();removePersonTag('${escapeJs(n)}','${containerId}','${inputId}')">${ic('x')}</span>`:''}</button>`).join('');
+  if(!names.length){peopleTagEditMode=false;c.innerHTML='';return;}
+  const ci=escapeHtml(containerId),ii=escapeHtml(inputId);
+  let html=names.map(n=>`<button type="button" class="person-tag ${n===cur?'active':''}" data-n="${escapeHtml(n)}" onclick="pickPersonTag(this.dataset.n,'${ii}','${ci}')">${escapeHtml(n)}${peopleTagEditMode?`<span class="del" role="button" aria-label="削除" onclick="event.stopPropagation();removePersonTag(this.parentElement.dataset.n,'${ci}','${ii}')">${ic('x')}</span>`:''}</button>`).join('');
   html+=`<button type="button" class="tags-edit" onclick="togglePeopleTagEdit('${containerId}','${inputId}')">${peopleTagEditMode?'完了':'編集'}</button>`;
   c.innerHTML=html;
 }
@@ -2723,7 +2725,9 @@ let _tagEdit=null;
 function openTagEdit(name,containerId,inputId){
   _tagEdit={name,containerId,inputId};
   const i=document.getElementById('tagEditInput');i.value=name;
-  document.getElementById('tagEditSheet').classList.add('show');
+  i.classList.remove('err');i.closest('.form-row').querySelectorAll('.err-msg').forEach(x=>x.remove());
+  const sh=document.getElementById('tagEditSheet');sh.classList.add('show');
+  const md=sh.querySelector('.modal');try{md.focus({preventScroll:true});}catch(e){}
 }
 function closeTagEdit(){document.getElementById('tagEditSheet').classList.remove('show');}
 function saveTagEdit(){
@@ -2731,6 +2735,7 @@ function saveTagEdit(){
   const {name,containerId,inputId}=_tagEdit;
   const nv=document.getElementById('tagEditInput').value.replace(/\s+/g,' ').trim();
   if(!nv){fieldErr('tagEditInput','名前を入れてください');return;}
+  if(nv!==name&&(data.people||[]).includes(nv)){fieldErr('tagEditInput','同じ名前があります');return;}
   if(nv!==name){
     const ppl=(data.people||[]).map(x=>x===name?nv:x);
     data.people=ppl.filter((x,i)=>ppl.indexOf(x)===i);
@@ -3456,9 +3461,9 @@ function deleteTx(id){
   if(reduce||!window.MutationObserver)return;
   const mo=new MutationObserver(ms=>ms.forEach(m=>{
     const el=m.target;
-    if(el.classList.contains('show')&&el.classList.contains('closing')){el.classList.remove('closing');return;}
+    if(el.classList.contains('show')&&el.classList.contains('closing')){clearTimeout(el._closeT);el.classList.remove('closing');return;}
     if(m.oldValue&&/\bshow\b/.test(m.oldValue)&&!el.classList.contains('show')&&!el.classList.contains('closing')){
-      el.classList.add('closing');setTimeout(()=>el.classList.remove('closing'),260);
+      el.classList.add('closing');clearTimeout(el._closeT);el._closeT=setTimeout(()=>el.classList.remove('closing'),260);
     }
   }));
   document.querySelectorAll('.modal-back').forEach(el=>mo.observe(el,{attributes:true,attributeFilter:['class'],attributeOldValue:true}));
@@ -3471,6 +3476,7 @@ function qlNum(id){const v=parseInt(document.getElementById(id).value,10);return
 function qlCalc(){const r=Math.max(0,qlNum('qlTotal')-qlNum('qlSelf'));document.getElementById('qlRest').textContent='¥'+r.toLocaleString();}
 function qlRenderPeople(){renderPeopleTags('qlPeople','qlPerson');}
 function openQuickLoan(){
+  peopleTagEditMode=false;
   ['qlTotal','qlSelf','qlPerson'].forEach(id=>document.getElementById(id).value='');
   qlCalc();qlRenderPeople();
   document.getElementById('quickLoanSheet').classList.add('show');
