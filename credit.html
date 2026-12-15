@@ -193,6 +193,28 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
 .tx-memo .ic{width:12px;height:12px;flex:none}
 .tx-memo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .modal-back.sheet-back{align-items:flex-end;padding:0}
+#fabWrap[hidden]{display:none}
+body.has-fab{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
+.fab{position:fixed;right:max(16px,calc(50vw - 400px));bottom:calc(76px + env(safe-area-inset-bottom));z-index:90;width:56px;height:56px;border-radius:50%;border:none;background:var(--blue);color:var(--on);display:grid;place-items:center;box-shadow:0 6px 16px rgba(29,26,21,.22);cursor:pointer;transition:transform var(--dur-state) var(--ease-standard)}
+.fab .ic{width:24px;height:24px;margin:0}
+#fabWrap.open .fab{transform:rotate(45deg)}
+.fab-scrim{position:fixed;inset:0;z-index:88;background:var(--scrim);display:none}
+.fab-menu{position:fixed;right:max(20px,calc(50vw - 396px));bottom:calc(144px + env(safe-area-inset-bottom));z-index:90;display:none;flex-direction:column;align-items:flex-end;gap:12px}
+#fabWrap.open .fab-scrim{display:block}#fabWrap.open .fab-menu{display:flex}
+.fab-item{display:flex;align-items:center;gap:10px;background:none;border:none;padding:0;font:inherit;cursor:pointer;color:var(--text);min-height:48px}
+.fab-item span{background:var(--card);padding:7px 12px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 2px 8px rgba(29,26,21,.12)}
+.fab-item b{width:48px;height:48px;border-radius:50%;background:var(--card);color:var(--blue-ink);display:grid;place-items:center;box-shadow:0 2px 8px rgba(29,26,21,.15)}
+.fab-item b .ic{width:22px;height:22px;margin:0}
+.ql-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:17px}
+.ql-x{width:44px;height:44px;border:none;background:none;color:var(--sub);display:grid;place-items:center;cursor:pointer;margin-right:-10px}
+.ql-amt{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:12px;padding:6px 14px;background:var(--bg);margin-top:8px}
+.ql-amt:focus-within{border-color:var(--accent);background:var(--card)}
+.ql-amt span{font-size:13px;color:var(--sub);flex:none}
+.ql-amt input{flex:1;min-width:0;border:none;background:none;text-align:right;font:inherit;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--text);outline:none;padding:6px 0}
+.ql-lab{font-size:12px;color:var(--sub);margin:14px 0 6px;font-weight:600}
+.ql-person{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+.ql-res{display:flex;justify-content:space-between;align-items:center;background:var(--soft-blue);color:var(--blue-ink);border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600}
+.ql-res b{font-size:18px;font-variant-numeric:tabular-nums}
 .sheet-back .modal.sheet{max-width:600px;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:85dvh}
 .ts-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:12px}
 .ts-name{min-width:0}.ts-name b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1598,6 +1620,30 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
   </details>
 </div>
 
+<!-- ホーム右下の＋（CSV 取り込み／立て替えメモ） -->
+<div id="fabWrap" hidden>
+  <div class="fab-scrim" onclick="closeFab()"></div>
+  <div class="fab-menu">
+    <label class="fab-item" for="creditFileInput" onclick="closeFab()"><span>CSV</span><b><i class="ic i-up-csv" aria-hidden="true"></i></b></label>
+    <button class="fab-item" onclick="closeFab();openQuickLoan()"><span>立て替えメモ</span><b><i class="ic i-ppl" aria-hidden="true"></i></b></button>
+  </div>
+  <button class="fab" id="fabBtn" aria-label="追加" aria-expanded="false" onclick="toggleFab()"><i class="ic i-plus" aria-hidden="true"></i></button>
+</div>
+
+<!-- シート: 立て替えメモ（合計と自分の分だけ） -->
+<div class="modal-back sheet-back" id="quickLoanSheet" onclick="if(event.target===this)closeQuickLoan()">
+  <div class="modal sheet" role="dialog" aria-label="立て替えメモ">
+    <div class="ql-head"><b>立て替えメモ</b><button class="ql-x" aria-label="閉じる" onclick="closeQuickLoan()"><i class="ic i-x" aria-hidden="true"></i></button></div>
+    <label class="ql-amt" id="qlTotalBox"><span>合計</span><input type="number" inputmode="numeric" id="qlTotal" placeholder="0" oninput="qlCalc()"></label>
+    <label class="ql-amt"><span>自分の分</span><input type="number" inputmode="numeric" id="qlSelf" placeholder="0" oninput="qlCalc()"></label>
+    <div class="ql-lab">相手</div>
+    <input type="text" id="qlPerson" class="ql-person" list="peopleList" aria-label="相手" oninput="qlRenderPeople()">
+    <div class="person-tags" id="qlPeople"></div>
+    <div class="ql-res"><span>相手から</span><b id="qlRest">¥0</b></div>
+    <button class="btn btn-primary ts-save" aria-label="保存" onclick="saveQuickLoan()"><i class="ic i-check" aria-hidden="true"></i></button>
+  </div>
+</div>
+
 <nav class="tabbar" aria-label="切り替え">
   <div class="inner">
     <button class="top-tab active" data-tab="home"><i class="ic i-home" aria-hidden="true"></i><span>ホーム</span></button>
@@ -2733,7 +2779,10 @@ function render(){
   else if(state.currentTab==='loans')renderLoansTab();
   renderLoanBadge();
   // 危険操作の期間削除はホーム／明細タブ(かつ期間あり)でだけ見せる
-  const hb=document.getElementById('headCsvBtn');if(hb)hb.style.display=(state.currentTab==='home'&&Object.keys(data.months).length)?'':'none';
+  // CSV 取り込みはホーム右下の＋へ移した（上の小さなボタンは出さない）
+  const hb=document.getElementById('headCsvBtn');if(hb)hb.style.display='none';
+  const fw=document.getElementById('fabWrap');if(fw){fw.hidden=state.currentTab!=='home';if(fw.hidden)closeFab();}
+  document.body.classList.toggle('has-fab',state.currentTab==='home');
   const hl=document.getElementById('headLoanAdd');if(hl)hl.style.display=state.currentTab==='loans'?'':'none';
   const dmb=document.getElementById('deleteMonthBtn');
   if(dmb)dmb.style.display=((state.currentTab==='home'||state.currentTab==='credit')&&state.currentMonth)?'':'none';
@@ -3321,6 +3370,33 @@ function deleteTx(id){
     state.expandedTxIds.delete(id);
     save();render();
   });
+}
+
+// ===== ホーム右下の＋ =====
+function toggleFab(){const w=document.getElementById('fabWrap');const o=!w.classList.contains('open');w.classList.toggle('open',o);document.getElementById('fabBtn').setAttribute('aria-expanded',o);}
+function closeFab(){const w=document.getElementById('fabWrap');if(!w)return;w.classList.remove('open');const b=document.getElementById('fabBtn');if(b)b.setAttribute('aria-expanded','false');}
+// ===== 立て替えメモ（合計と自分の分 → 相手からもらう額を台帳へ） =====
+function qlNum(id){const v=parseInt(document.getElementById(id).value,10);return isNaN(v)?0:v;}
+function qlCalc(){const r=Math.max(0,qlNum('qlTotal')-qlNum('qlSelf'));document.getElementById('qlRest').textContent='¥'+r.toLocaleString();}
+function qlRenderPeople(){
+  const cur=document.getElementById('qlPerson').value.trim();
+  document.getElementById('qlPeople').innerHTML=(data.people||[]).map(n=>`<button type="button" class="person-tag ${n===cur?'active':''}" data-n="${escapeHtml(n)}" onclick="document.getElementById('qlPerson').value=this.dataset.n;qlRenderPeople()">${escapeHtml(n)}</button>`).join('');
+}
+function openQuickLoan(){
+  ['qlTotal','qlSelf','qlPerson'].forEach(id=>document.getElementById(id).value='');
+  qlCalc();qlRenderPeople();
+  document.getElementById('quickLoanSheet').classList.add('show');
+  document.getElementById('qlTotal').focus();
+}
+function closeQuickLoan(){document.getElementById('quickLoanSheet').classList.remove('show');}
+function saveQuickLoan(){
+  const total=qlNum('qlTotal'),self=qlNum('qlSelf'),name=document.getElementById('qlPerson').value.trim();
+  if(total<=0){fieldErr('qlTotal','合計を入れてください');return;}
+  if(self<0||self>=total){fieldErr('qlSelf','自分の分は合計より少なく');return;}
+  if(!name){fieldErr('qlPerson','相手を入れてください');return;}
+  const d=new Date(),ds=`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
+  data.loans.push({id:'ln_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),txId:null,personName:name,amount:total-self,date:ds,description:`立て替えメモ 合計¥${total.toLocaleString()}`,memo:`自分 ¥${self.toLocaleString()}`,createdAt:Date.now()});
+  addPersonName(name);save();closeQuickLoan();render();
 }
 
 // ===== 明細のシート（行を押すと下から出る。メモが先頭） =====
