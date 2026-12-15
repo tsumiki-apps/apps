@@ -189,6 +189,18 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
 .ask-memo{display:inline-flex;align-items:center;gap:3px;margin-top:6px;min-height:32px;padding:4px 12px;border:1.5px dashed var(--line-2);border-radius:999px;background:var(--soft-blue);color:var(--blue-ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
 .ask-memo .ic{width:13px;height:13px}
 .memo-inline{margin-top:8px}
+.tx-memo{display:flex;align-items:center;gap:3px;margin-top:2px;font-size:12px;color:var(--blue-ink);min-width:0}
+.tx-memo .ic{width:12px;height:12px;flex:none}
+.tx-memo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal-back.sheet-back{align-items:flex-end;padding:0}
+.sheet-back .modal.sheet{max-width:600px;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:85dvh}
+.ts-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:12px}
+.ts-name{min-width:0}.ts-name b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ts-name span{font-size:12px;color:var(--sub)}
+.ts-amt{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.ts-actions .tx-actions{margin-top:14px}
+.btn.ts-save{width:100%;margin-top:16px;justify-content:center;min-height:48px}
+.btn.ts-save .ic{width:22px;height:22px;margin:0}
 .memo-in{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1.5px solid var(--accent);border-radius:10px;background:var(--card);color:var(--text);outline:none}
 .memo-sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .pill-sug{min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:13px;cursor:pointer}
@@ -1594,6 +1606,11 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
     <button class="top-tab" data-tab="loans"><i class="ic i-ppl" aria-hidden="true"></i><span>立て替え</span><span class="badge" id="loanBadge" style="display:none"></span></button>
   </div>
 </nav>
+
+<!-- シート: 明細（行を押すと出る） -->
+<div class="modal-back sheet-back" id="txSheet" onclick="if(event.target===this)closeTxSheet()">
+  <div class="modal sheet" id="txSheetBody" role="dialog" aria-label="明細"></div>
+</div>
 
 <!-- モーダル: 立て替え化 -->
 <div class="modal-back" id="loanFromTxModal">
@@ -3069,7 +3086,7 @@ function renderTxRow(t){
   if(amz){
     if(linked){
       amzHtml=`<div class="amz-link-info"><div class="label">${ic('box')} 紐付け済み</div><div title="${escapeHtml(linked.productName)}">${escapeHtml(shortenAmazonProduct(linked.productName))}</div><div style="display:flex;justify-content:space-between;margin-top:4px;align-items:center"><span class="muted">${linked.orderDate}${linked.deliveryTo?' ／ '+escapeHtml(linked.deliveryTo):''}</span><button class="btn-mini" onclick="event.stopPropagation();unlinkAmazon('${t.id}')">解除</button></div></div>`;
-    }else if(expanded){
+    }else if(expanded||_sheetFor===t.id){
       const matches=findAmazonMatches(t);
       if(matches.length>0){
         amzHtml=`<div class="amz-link-info"><div class="label">${ic('box')} 候補 ${matches.length}</div><div class="amz-candidates">${matches.map(o=>`<button class="amz-candidate-btn" title="${escapeHtml(o.productName)}" onclick="event.stopPropagation();linkAmazon('${t.id}','${o.id}')"><strong>${escapeHtml(shortenAmazonProduct(o.productName))}</strong><br><span class="muted">${o.orderDate}${o.deliveryTo?' ／ '+escapeHtml(o.deliveryTo):''} ／ ¥${o.amount.toLocaleString()}</span></button>`).join('')}</div></div>`;
@@ -3134,6 +3151,7 @@ function renderTxRow(t){
     </div>`;
   }
   const instTag=inst?`<span class="inst-tag">${instSchedule(inst).length}回払いに変換</span>`:'';
+  if(_sheetFor===t.id)_sheetParts={extra:billHtml+instHtml+strip+amzHtml,actions};
   const struck=(fullyLoaned||!!inst||isOffset)?'struck':'';
   const note=(t.note||'').trim();
   const noteTag=note?`<span class="note-mini">${escapeHtml(note)}</span>`:'';
@@ -3144,14 +3162,13 @@ function renderTxRow(t){
   const noteEdit=`<div class="tx-note-edit"><label>メモ</label><textarea rows="1" onclick="event.stopPropagation()" onchange="saveTxNote('${t.id}',this.value)">${escapeHtml(t.note||'')}</textarea></div>`;
   // 折りたたみ時は「店名 … 金額」＋薄いメタだけ。立替チップ/Amazon/操作ボタンは展開時のみ（一覧=読む / 展開=処理）
   return `<div class="${classes.join(' ')} with-ic${vague?' vague':''}" data-id="${t.id}">
-    <span class="tx-ic" onclick="toggleTxExpand('${t.id}')">${ic(vague?'q':catIcon(t.category))}</span>
-    <div onclick="toggleTxExpand('${t.id}')">
+    <span class="tx-ic" onclick="openTxSheet('${t.id}')">${ic(vague?'q':catIcon(t.category))}</span>
+    <div onclick="openTxSheet('${t.id}')">
       <div class="desc">${escapeHtml(displayMerchantName(t.description))}</div>
-      <div class="meta">${_grouped?'':`<span>${t.date}</span>`}<span class="cat-tag">${t.category}</span>${instTag}${billTag}${amzTag}${movedTag}${offsetTag}${(lt>0&&!fullyLoaned)?`<span class="self-mini">自分 ¥${self.toLocaleString()}</span>`:''}${noteTag}</div>
-      ${memoInline}
-      ${expanded?billHtml+instHtml+strip+amzHtml+noteEdit+actions:''}
+      <div class="meta">${_grouped?'':`<span>${t.date}</span>`}<span class="cat-tag">${t.category}</span>${instTag}${billTag}${amzTag}${movedTag}${offsetTag}${(lt>0&&!fullyLoaned)?`<span class="self-mini">自分 ¥${self.toLocaleString()}</span>`:''}</div>
+      ${note?`<div class="tx-memo">${ic('pen')}<span>${escapeHtml(note)}</span></div>`:''}
     </div>
-    <div class="tx-side"><div class="amount ${struck}">¥${t.amount.toLocaleString()}</div><div class="tx-chev ${expanded?'open':''}">${ic('chev')}</div></div>
+    <div class="tx-side"><div class="amount ${struck}">¥${t.amount.toLocaleString()}</div></div>
   </div>`;
 }
 // 表示専用の店名整形（元descは常に保持）：
@@ -3305,6 +3322,38 @@ function deleteTx(id){
     save();render();
   });
 }
+
+// ===== 明細のシート（行を押すと下から出る。メモが先頭） =====
+let _sheetFor=null,_sheetParts=null;
+function openTxSheet(id){
+  const loc=findTxLocation(id);if(!loc)return;
+  const t=loc.tx;
+  _sheetFor=id;_sheetParts=null;
+  try{renderTxRow(t);}finally{_sheetFor=null;}
+  const parts=_sheetParts||{extra:'',actions:''};
+  const vague=needsMemo(t);
+  const box=document.getElementById('txSheetBody');
+  box.innerHTML=`<div class="ts-head"><span class="tx-ic">${ic(vague?'q':catIcon(t.category))}</span><div class="ts-name"><b>${escapeHtml(displayMerchantName(t.description))}</b><span>${escapeHtml(t.date||'')}・${escapeHtml(t.category||'')}</span></div><div class="ts-amt">¥${t.amount.toLocaleString()}</div></div>
+    <input id="txSheetMemo" class="memo-in" placeholder="メモ" aria-label="メモ" enterkeyhint="done" autocomplete="off" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();closeTxSheet()}">
+    <div class="memo-sug">${recentMemos().map(n=>`<button class="pill-sug" data-memo="${escapeHtml(n)}" onclick="pickTxSheetMemo(this.dataset.memo)">${escapeHtml(n)}</button>`).join('')}</div>
+    <div class="ts-more">${parts.extra}<div class="ts-actions">${parts.actions}</div></div>
+    <button class="btn btn-primary ts-save" aria-label="保存" onclick="closeTxSheet()"><i class="ic i-check" aria-hidden="true"></i></button>`;
+  const inp=document.getElementById('txSheetMemo');inp.value=t.note||'';
+  // 中のボタン（カテゴリ・立替・分割・削除・Amazon の紐付け）は、先にメモを保存してシートを閉じてから動く
+  box.querySelector('.ts-more').addEventListener('click',e=>{if(e.target.closest('button'))closeTxSheet();},true);
+  box.dataset.id=id;
+  document.getElementById('txSheet').classList.add('show');
+  if(!t.note)inp.focus();
+}
+// 閉じるときはいつもメモを保存する（書いた文字を失わないため）。onlySave=true は他の画面へ移る前の保存
+function closeTxSheet(onlySave){
+  const back=document.getElementById('txSheet');if(!back.classList.contains('show'))return;
+  const box=document.getElementById('txSheetBody'),id=box.dataset.id;
+  const inp=document.getElementById('txSheetMemo');
+  back.classList.remove('show');
+  if(id&&inp)saveTxNote(id,inp.value);
+}
+function pickTxSheetMemo(v){const inp=document.getElementById('txSheetMemo');if(inp)inp.value=v;closeTxSheet();}
 
 // 明細メモの保存。値が変わっていなければ何もしない（無駄なクラウド送信を防ぐ）。
 function saveTxNote(id,val){
