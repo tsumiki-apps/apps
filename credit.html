@@ -194,6 +194,32 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
 .tx-memo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .modal-back.sheet-back{align-items:flex-end;padding:0}
 #fabWrap[hidden]{display:none}
+button,label,a,.tx,.person-tag,.fab,.fab-item{-webkit-tap-highlight-color:transparent}
+.fab:focus:not(:focus-visible),.fab-item:focus:not(:focus-visible){outline:none}
+/* ぬるっと動かす：開く・閉じる・タブの切り替え */
+@keyframes kFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes kFadeOut{from{opacity:1}to{opacity:0}}
+@keyframes kPopIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes kPopOut{from{opacity:1;transform:none}to{opacity:0;transform:translateY(6px) scale(.98)}}
+@keyframes kSheetUp{from{transform:translateY(100%)}to{transform:none}}
+@keyframes kSheetDown{from{transform:none}to{transform:translateY(100%)}}
+@keyframes kTabIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes kMenuIn{from{opacity:0;transform:translateY(12px) scale(.9)}to{opacity:1;transform:none}}
+.modal-back.show{animation:kFadeIn .22s var(--ease-standard)}
+.modal-back.show .modal{animation:kPopIn .28s cubic-bezier(.2,.8,.2,1)}
+.modal-back.sheet-back.show .modal{animation:kSheetUp .34s cubic-bezier(.2,.85,.25,1)}
+.modal-back.closing{display:flex;pointer-events:none;animation:kFadeOut .2s ease forwards}
+.modal-back.closing .modal{animation:kPopOut .2s ease forwards}
+.modal-back.sheet-back.closing .modal{animation:kSheetDown .24s cubic-bezier(.4,0,1,1) forwards}
+.tab-content.tab-in{animation:kTabIn .28s cubic-bezier(.2,.8,.2,1)}
+#fabWrap.open .fab-scrim{animation:kFadeIn .2s ease}
+#fabWrap.open .fab-item{animation:kMenuIn .26s cubic-bezier(.2,.85,.25,1) both}
+#fabWrap.open .fab-item:first-child{animation-delay:.04s}
+.fab:active{transform:scale(.94)}#fabWrap.open .fab:active{transform:rotate(45deg) scale(.94)}
+.tx{transition:background-color .18s var(--ease-standard)}.tx:active{background:var(--surf)}
+.person-tag,.pill-sug,.filter-btn,.month-tab,.btn-mini{transition:background-color .18s var(--ease-standard),color .18s var(--ease-standard),border-color .18s var(--ease-standard),transform .12s var(--ease-press)}
+.person-tag:active,.pill-sug:active,.filter-btn:active,.btn-mini:active{transform:scale(.96)}
+#instFoldBody{animation:kTabIn .26s cubic-bezier(.2,.8,.2,1)}
 body.has-fab{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
 .fab{position:fixed;right:max(16px,calc(50vw - 410px));bottom:calc(76px + env(safe-area-inset-bottom));z-index:90;width:56px;height:56px;border-radius:50%;border:none;background:var(--blue);color:var(--on);display:grid;place-items:center;box-shadow:0 6px 16px rgba(29,26,21,.22);cursor:pointer;transition:transform var(--dur-state) var(--ease-standard)}
 .fab .ic{width:24px;height:24px;margin:0}
@@ -229,6 +255,9 @@ body.has-fab{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
 .ts-actions .btn-mini{min-height:44px;padding:8px 14px;font-size:13px}
 .ts-actions .btn-mini::after{display:none}
 .ts-actions .btn-mini.danger{margin-left:auto}
+.ts-actions .btn-mini.primary{background:var(--card);color:var(--text);border-color:var(--line)}
+.te-actions{display:flex;justify-content:space-between;margin-top:16px}
+.te-actions .btn{min-height:44px}
 .btn.ts-save{width:100%;margin-top:16px;justify-content:center;min-height:48px}
 .btn.ts-save .ic{width:22px;height:22px;margin:0}
 .memo-in{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1.5px solid var(--accent);border-radius:10px;background:var(--card);color:var(--text);outline:none}
@@ -1638,6 +1667,15 @@ body.has-fab{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
   <button class="fab" id="fabBtn" aria-label="追加" aria-expanded="false" onclick="toggleFab()"><i class="ic i-plus" aria-hidden="true"></i></button>
 </div>
 
+<!-- シート: 宛先タグの編集 -->
+<div class="modal-back sheet-back" id="tagEditSheet" style="z-index:110" onclick="if(event.target===this)closeTagEdit()">
+  <div class="modal sheet" role="dialog" aria-label="宛先の編集">
+    <div class="ql-head"><b>宛先</b><button class="ql-x" aria-label="閉じる" onclick="closeTagEdit()"><i class="ic i-x" aria-hidden="true"></i></button></div>
+    <div class="form-row ql-row"><input type="text" id="tagEditInput" class="ql-person" aria-label="名前" autocomplete="off" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveTagEdit()}"></div>
+    <div class="te-actions"><button class="btn btn-danger" onclick="deleteTagEdit()">削除</button><button class="btn btn-primary ic-only" aria-label="保存" onclick="saveTagEdit()"><i class="ic i-check" aria-hidden="true"></i></button></div>
+  </div>
+</div>
+
 <!-- シート: 立て替えメモ（合計と自分の分だけ） -->
 <div class="modal-back sheet-back" id="quickLoanSheet" onclick="if(event.target===this)closeQuickLoan()">
   <div class="modal sheet" role="dialog" aria-label="立て替えメモ">
@@ -2678,8 +2716,33 @@ function renderPeopleTags(containerId,inputId){
   html+=`<button type="button" class="tags-edit" onclick="togglePeopleTagEdit('${containerId}','${inputId}')">${peopleTagEditMode?'完了':'編集'}</button>`;
   c.innerHTML=html;
 }
-function pickPersonTag(name,inputId,containerId){if(peopleTagEditMode)return;document.getElementById(inputId).value=name;renderPeopleTags(containerId,inputId);}
+function pickPersonTag(name,inputId,containerId){if(peopleTagEditMode){openTagEdit(name,containerId,inputId);return;}document.getElementById(inputId).value=name;renderPeopleTags(containerId,inputId);}
 function removePersonTag(name,containerId,inputId){data.people=(data.people||[]).filter(x=>x!==name);save();renderPeopleTags(containerId,inputId);}
+// 宛先タグの名前を直す・消す（タグの一覧だけを変える。台帳にある過去の立て替えの名前はそのまま）
+let _tagEdit=null;
+function openTagEdit(name,containerId,inputId){
+  _tagEdit={name,containerId,inputId};
+  const i=document.getElementById('tagEditInput');i.value=name;
+  document.getElementById('tagEditSheet').classList.add('show');
+}
+function closeTagEdit(){document.getElementById('tagEditSheet').classList.remove('show');}
+function saveTagEdit(){
+  if(!_tagEdit)return;
+  const {name,containerId,inputId}=_tagEdit;
+  const nv=document.getElementById('tagEditInput').value.replace(/\s+/g,' ').trim();
+  if(!nv){fieldErr('tagEditInput','名前を入れてください');return;}
+  if(nv!==name){
+    const ppl=(data.people||[]).map(x=>x===name?nv:x);
+    data.people=ppl.filter((x,i)=>ppl.indexOf(x)===i);
+    const inp=document.getElementById(inputId);if(inp&&inp.value.trim()===name)inp.value=nv;
+    save();renderPeopleList();
+  }
+  closeTagEdit();renderPeopleTags(containerId,inputId);
+}
+function deleteTagEdit(){
+  if(!_tagEdit)return;const {name,containerId,inputId}=_tagEdit;
+  closeTagEdit();removePersonTag(name,containerId,inputId);
+}
 function togglePeopleTagEdit(containerId,inputId){peopleTagEditMode=!peopleTagEditMode;renderPeopleTags(containerId,inputId);}
 function findTx(id){for(const m of Object.values(data.months)){const t=m.transactions.find(x=>x.id===id);if(t)return t;}return null;}
 function findTxLocation(id){for(const[key,m]of Object.entries(data.months)){const idx=m.transactions.findIndex(x=>x.id===id);if(idx>=0)return{key,idx,tx:m.transactions[idx]};}return null;}
@@ -2815,7 +2878,7 @@ function renderLoanBadge(){
 function renderPeopleList(){
   document.getElementById('peopleList').innerHTML=data.people.map(n=>`<option value="${escapeHtml(n)}">`).join('');
 }
-function switchTab(t){if(typeof exitSelectMode==='function')exitSelectMode();state.currentTab=t;render();window.scrollTo({top:0,behavior:'smooth'});}
+function switchTab(t){if(typeof exitSelectMode==='function')exitSelectMode();const prev=state.currentTab;state.currentTab=t;render();if(prev!==t){const el=document.getElementById('tab-'+t);if(el){el.classList.remove('tab-in');void el.offsetWidth;el.classList.add('tab-in');}}window.scrollTo({top:0,behavior:'smooth'});}
 
 function renderCreditTab(){
   renderMonthTabs();
@@ -3387,16 +3450,26 @@ function deleteTx(id){
   });
 }
 
+// 閉じるときも、すっと消えるようにする（show が外れたら少しのあいだ closing を付けて動かす）
+(function(){
+  const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce||!window.MutationObserver)return;
+  const mo=new MutationObserver(ms=>ms.forEach(m=>{
+    const el=m.target;
+    if(el.classList.contains('show')&&el.classList.contains('closing')){el.classList.remove('closing');return;}
+    if(m.oldValue&&/\bshow\b/.test(m.oldValue)&&!el.classList.contains('show')&&!el.classList.contains('closing')){
+      el.classList.add('closing');setTimeout(()=>el.classList.remove('closing'),260);
+    }
+  }));
+  document.querySelectorAll('.modal-back').forEach(el=>mo.observe(el,{attributes:true,attributeFilter:['class'],attributeOldValue:true}));
+})();
 // ===== ホーム右下の＋ =====
 function toggleFab(){const w=document.getElementById('fabWrap');const o=!w.classList.contains('open');w.classList.toggle('open',o);document.getElementById('fabBtn').setAttribute('aria-expanded',o);}
 function closeFab(){const w=document.getElementById('fabWrap');if(!w)return;w.classList.remove('open');const b=document.getElementById('fabBtn');if(b)b.setAttribute('aria-expanded','false');}
 // ===== 立て替えメモ（合計と自分の分 → 相手からもらう額を台帳へ） =====
 function qlNum(id){const v=parseInt(document.getElementById(id).value,10);return isNaN(v)?0:v;}
 function qlCalc(){const r=Math.max(0,qlNum('qlTotal')-qlNum('qlSelf'));document.getElementById('qlRest').textContent='¥'+r.toLocaleString();}
-function qlRenderPeople(){
-  const cur=document.getElementById('qlPerson').value.trim();
-  document.getElementById('qlPeople').innerHTML=(data.people||[]).map(n=>`<button type="button" class="person-tag ${n===cur?'active':''}" data-n="${escapeHtml(n)}" onclick="document.getElementById('qlPerson').value=this.dataset.n;qlRenderPeople()">${escapeHtml(n)}</button>`).join('');
-}
+function qlRenderPeople(){renderPeopleTags('qlPeople','qlPerson');}
 function openQuickLoan(){
   ['qlTotal','qlSelf','qlPerson'].forEach(id=>document.getElementById(id).value='');
   qlCalc();qlRenderPeople();
@@ -3435,7 +3508,7 @@ function openTxSheet(id){
   box.querySelector('.ts-more').addEventListener('click',e=>{if(e.target.closest('button'))closeTxSheet();},true);
   box.dataset.id=id;
   document.getElementById('txSheet').classList.add('show');
-  if(vague)inp.focus();   // 何の支払いか分からない行だけ、すぐ打てるようにする（カテゴリ変更だけのときにキーボードを出さない）
+  // キーボードは自動で出さない（画面が大きく動くため）。メモ欄を押したときだけ出る
 }
 // 閉じるときはいつもメモを保存する（書いた文字を失わないため）。onlySave=true は他の画面へ移る前の保存
 function closeTxSheet(onlySave){
