@@ -38,6 +38,7 @@ TITLES = {
     "kagu-erabi":  "かぐえらび",
     "uraomote":    "うらおもて",
     "sakiyuki":    "さきゆき",
+    "kumiawase":   "組み合わせ",
     "kotonose":    "ことのせ",
     "jukou":       "Training board",
 }
