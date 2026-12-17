@@ -625,7 +625,8 @@
   .hello { margin:14px 4px 0; font-size:14px; color:var(--sub); }
   .toolbar .viewseg { display:none; }               /* 一覧とカレンダーの切り替えは下の帯へ */
   .fabwrap { display:none !important; }             /* ＋ボタンは下の帯の真ん中に引っ越し */
-  main.wrap { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  main.wrap { padding-bottom: calc(112px + env(safe-area-inset-bottom)); padding-top: calc(14px + env(safe-area-inset-top)); }
+  header.app { display:none !important; }   /* 上の帯は使わない（検索・お知らせ・メニューは下の「メニュー」から） */
   .tabbar { position:fixed; z-index:40; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom));
     max-width:520px; margin:0 auto; height:66px; border-radius:26px;
     display:flex; align-items:center; justify-content:space-around;
@@ -772,6 +773,8 @@
   .menu-item:last-of-type { border-bottom:1px solid var(--line); }
   .menu-item:active { background:var(--chip); }
   .menu-item .ic { font-size:21px; width:26px; text-align:center; flex:none; }
+  .menu-item .n[hidden] { display:none; }
+  .search-close { display:flex; margin:10px auto 0; }
   .menu-item .n { margin-left:auto; font-size:12px; font-weight:700; color:var(--bg); background:var(--accent-2);
     border-radius:999px; min-width:20px; height:20px; display:flex; align-items:center;
     justify-content:center; padding:0 6px; }
@@ -1945,7 +1948,6 @@
 </header>
 
 <main class="wrap">
-  <div class="hello" id="hello"></div>
   <div class="toolbar">
     <div class="viewseg" id="viewSeg">
       <button data-view="feed" class="on" aria-label="フィード"><i class="sf sf-book" aria-hidden="true"></i></button>
@@ -1959,6 +1961,7 @@
       <div class="filter-row" id="cookFilterRow"></div>
       <div class="filter-row sort-row" id="sortRow"></div>
       <div class="filter-row" id="tagFilterRow"></div>
+      <button class="btn tn-press sec search-close" id="searchClose"><i class="sf sf-xmark" aria-hidden="true"></i> 閉じて全部を表示</button>
     </div>
   </div>
   <div id="feedPanels"></div>
@@ -1972,7 +1975,7 @@
   <button class="tb tn-press" id="tbCal" aria-label="カレンダー"><i class="sf sf-cal" aria-hidden="true"></i></button>
   <button class="tb tb-cam tn-press" id="tbCam" aria-label="撮る（長押しで写真を選ぶ）"><i class="sf sf-camfill" aria-hidden="true"></i></button>
   <button class="tb tn-press" id="tbWant" aria-label="またこれ食べたい"><i class="sf sf-heart" aria-hidden="true"></i><span class="n" id="tbWantN" hidden>0</span></button>
-  <button class="tb tn-press" id="tbMe" aria-label="じぶんの設定"><i class="sf sf-person" aria-hidden="true"></i></button>
+  <button class="tb tn-press" id="tbMe" aria-label="メニュー"><i class="sf sf-person" aria-hidden="true"></i><span class="n" id="tbMeN" hidden>0</span></button>
 </nav>
 <div class="fabwrap" id="fabwrap">
   <button class="bud" id="fabAlbum" data-item aria-hidden="true" tabindex="-1" aria-label="アルバムから選ぶ"><i class="sf sf-album" aria-hidden="true"></i></button>
@@ -2074,6 +2077,8 @@
       <div class="stat"><div class="n tn-num-lg" id="statMonth">0</div><div class="l">今月のごはん</div></div>
     </div>
     <div class="view-badge" id="viewBadge">🍋 家族モード</div>
+    <button class="menu-item" id="menuNotifBtn"><span class="ic"><i class="sf sf-bell" aria-hidden="true"></i></span>お知らせ<span class="n" id="menuNotifN" hidden>0</span></button>
+    <button class="menu-item" id="menuSearchBtn"><span class="ic"><i class="sf sf-search" aria-hidden="true"></i></span>さがす・絞りこむ</button>
     <button class="menu-item" id="profBtn"><span class="ic"><i class="sf sf-person" aria-hidden="true"></i></span>じぶんの設定<span class="st" id="profState"></span></button>
     <button class="menu-item" id="memoryBtn"><span class="ic"><i class="sf sf-film" aria-hidden="true"></i></span>思い出をめくる</button>
     <button class="menu-item" id="reqBtn"><span class="ic">🙏</span>またこれ食べたい<span class="n" id="reqCount">0</span></button>
@@ -2866,6 +2871,8 @@ function updateNotifBadge(){
   const n=unreadNotif();
   el.textContent = n>99? '99+' : String(n);
   el.hidden = !n;
+  const m=$('#menuNotifN'); if(m){ m.textContent=el.textContent; m.hidden=!n; }
+  const t=$('#tbMeN'); if(t){ t.textContent=el.textContent; t.hidden=!n; $('#tbMe').setAttribute('aria-label', n?`メニュー（未読のお知らせ ${n}件）`:'メニュー'); }
 }
 function renderNotifList(){
   const items=notifItems();
@@ -3258,8 +3265,6 @@ function updateStats(){
   $('#reqCount').style.display = wl? '' : 'none';
   $('#tbWantN').textContent = wl; $('#tbWantN').hidden = !wl;
   $('#tbWant').setAttribute('aria-label', wl ? `またこれ食べたい ${wl}件` : 'またこれ食べたい');
-  const d=new Date(), W='日月火水木金土';
-  $('#hello').textContent = `${d.getMonth()+1}月${d.getDate()}日（${W[d.getDay()]}）　今月 ${$('#statMonth').textContent}品`;
 }
 
 /* ===== フィード上部のパネル ===== */
@@ -4702,6 +4707,16 @@ function syncTools(){
   $('#searchBtn').classList.toggle('on', feed && toolsOpen);
   $('#searchDot').hidden = !(feed && !toolsOpen && filterActive());
 }
+$('#menuSearchBtn').onclick=()=>{
+  hideModal('menuModal');
+  if(viewMode!=='feed') $('#tbHome').onclick();
+  toolsOpen=true; syncTools(); window.scrollTo({top:0}); $('#search').focus();
+};
+$('#searchClose').onclick=()=>{      // 上の🔍が無いので、閉じるときは絞りこみも外す（隠れたまま絞られないように）
+  $('#search').value=''; selTags=[]; curCook='すべて'; sortMode='date';
+  toolsOpen=false; renderTagFilter(); renderCookFilter(); renderSortRow(); renderFeed(); syncTools();
+};
+$('#menuNotifBtn').onclick=()=>{ hideModal('menuModal'); openNotifList(); };
 $('#searchBtn').onclick=()=>{
   toolsOpen=!toolsOpen; syncTools();
   if(toolsOpen) $('#search').focus();
@@ -4732,7 +4747,7 @@ $('#tbHome').onclick=()=>{
 };
 $('#tbCal').onclick=()=>{ $('#viewSeg').querySelector('[data-view="calendar"]').click(); syncTabbar(); };
 $('#tbWant').onclick=()=>openRequests();
-$('#tbMe').onclick=()=>openProfile();
+$('#tbMe').onclick=()=>$('#menuBtn').onclick();
 let tbHold=null, tbHeld=false;
 $('#tbCam').addEventListener('touchstart',()=>{
   tbHeld=false;
