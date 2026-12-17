@@ -698,7 +698,7 @@
     font-family:inherit; font-size:14px; font-weight:700; height:38px; padding:0 16px; cursor:pointer; }
   @media (min-width:600px){ .updbar { left:auto; right:20px; width:360px; } }
 
-  .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);background:var(--toast-bg);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;z-index:200;opacity:0;transition:opacity .25s;pointer-events:none;}
+  .toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--toast-bg);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;z-index:200;opacity:0;transition:opacity .25s;pointer-events:none;}
   .toast.show{opacity:1;}
   .hidden{display:none !important;}
 
@@ -3257,6 +3257,7 @@ function updateStats(){
   $('#reqCount').textContent = wl;
   $('#reqCount').style.display = wl? '' : 'none';
   $('#tbWantN').textContent = wl; $('#tbWantN').hidden = !wl;
+  $('#tbWant').setAttribute('aria-label', wl ? `またこれ食べたい ${wl}件` : 'またこれ食べたい');
   const d=new Date(), W='日月火水木金土';
   $('#hello').textContent = `${d.getMonth()+1}月${d.getDate()}日（${W[d.getDay()]}）　今月 ${$('#statMonth').textContent}品`;
 }
@@ -3499,10 +3500,14 @@ function syncCamUI(){
   $('#camFrame').classList.toggle('mirror', camFacing==='user');
   fitCamFrame();
 }
+let camGen=0, camOpening=false;            // camGen：閉じるたびに1つ進む。途中で閉じられたかを見分ける
 async function startCamStream(){
-  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); }
-  camStream = await navigator.mediaDevices.getUserMedia({
+  const gen=camGen;
+  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
+  const st = await navigator.mediaDevices.getUserMedia({
     video:{ facingMode:{ideal:camFacing}, width:{ideal:1920}, height:{ideal:1920} }, audio:false });
+  if(gen!==camGen){ st.getTracks().forEach(t=>t.stop()); throw 'closed'; }   // 待っている間に閉じられた
+  camStream = st;
   const v=$('#camVideo'); v.srcObject=camStream; try{ await v.play(); }catch(e){}
   camTrack = camStream.getVideoTracks()[0];
   // フラッシュ（torch）対応の端末だけボタンを出す
@@ -3519,20 +3524,25 @@ function syncTorchUI(){
 async function openCamera(){
   // getUserMedia が無い環境（古い端末等）は純正カメラにフォールバック
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ $('#cameraInput').click(); return; }
+  if(camOpening || $('#cam').classList.contains('show')) return;   // 二度押しで2本開かない
+  camOpening=true;
   try{ await startCamStream(); }
   catch(err){
+    camOpening=false;
+    if(err==='closed') return;
     console.warn('getUserMedia失敗→純正カメラへ', err);
     $('#cameraInput').click();     // 権限拒否や未対応時は従来方式で撮る
     return;
   }
+  camOpening=false;
   $('#cam').classList.add('show'); document.body.style.overflow='hidden';
   syncCamUI(); requestAnimationFrame(fitCamFrame);
   if(camPref.level) startLevel(false).then(ok=>{     // 許可が取れなければ、押せば聞ける状態（オフの見た目）に戻す
-    if(!ok){ $('#cam').classList.remove('level-on'); $('#camLevelBtn').classList.remove('on'); $('#camLevelBtn').setAttribute('aria-pressed','false'); camPref.level=false; }
+    if(ok===false){ camPref.level=false; saveCamPref(); syncCamUI(); }
   });
 }
 function closeCamera(){
-  cancelCountdown(); stopLevel();
+  camGen++; cancelCountdown(); stopLevel();
   if(torchOn){ try{ camTrack.applyConstraints({advanced:[{torch:false}]}); }catch(e){} }
   if(camStream){ camStream.getTracks().forEach(t=>t.stop()); }
   camStream=null; camTrack=null; torchOn=false;
@@ -3564,6 +3574,7 @@ function captureFromVideo(){
 }
 function captureSquareFromVideo(){ return captureFromVideo(); }   // 旧名（ほかから呼ばれても動くように）
 function doShoot(){
+  if(!$('#camVideo').videoWidth){ toast('カメラの映像がまだ来ていません'); return; }   // 黒い写真を積まない
   haptic(true);
   const d=captureFromVideo();
   const sheetOpen=$('#recordModal').classList.contains('show');
@@ -3601,15 +3612,18 @@ $('#camLevelBtn').onclick=async()=>{
 };
 $('#camFlipBtn').onclick=async()=>{
   camFacing = camFacing==='environment' ? 'user' : 'environment';
-  try{ await startCamStream(); }catch(e){ toast('カメラを切り替えられませんでした'); camFacing='environment'; try{ await startCamStream(); }catch(_){} }
+  try{ await startCamStream(); }catch(e){ if(e==='closed') return; toast('カメラを切り替えられませんでした'); camFacing='environment'; try{ await startCamStream(); }catch(_){} }
   syncCamUI();
 };
 window.addEventListener('resize', ()=>{ if($('#cam').classList.contains('show')) fitCamFrame(); });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && $('#cam').classList.contains('show')) closeCamera(); });   // 別のアプリへ移ったら閉じる（タイマーの撮り損ね・カメラの付けっぱなしを防ぐ）
 
 /* ===== 水平器：端末の傾き（重力の向き）から、立てて撮るときは線・真上から撮るときは気泡で見せる ===== */
 let lvOn=false, lvG=null, lvWasOk=false;
+const LV_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function onLevelMotion(e){
-  const a=e.accelerationIncludingGravity; if(!a || a.x==null) return;
+  const g=e.accelerationIncludingGravity; if(!g || g.x==null) return;
+  const sg=LV_IOS?1:-1, a={x:g.x*sg, y:g.y*sg, z:g.z*sg};   // iPhone の向きにそろえる（Android などは符号が逆）
   const k=.2;                                   // 揺れをならす
   lvG = lvG ? {x:lvG.x+(a.x-lvG.x)*k, y:lvG.y+(a.y-lvG.y)*k, z:lvG.z+(a.z-lvG.z)*k} : {x:a.x,y:a.y,z:a.z};
   const {x,y,z}=lvG, box=$('#camLevel'), deg=r=>r*180/Math.PI;
@@ -3639,6 +3653,7 @@ async function startLevel(fromTap){
     let r='denied'; try{ r=await DeviceMotionEvent.requestPermission(); }catch(e){}
     if(r!=='granted'){ if(fromTap) toast('傾きの読み取りが許可されませんでした'); return false; }
   }
+  if(!$('#cam').classList.contains('show')) return null;   // 待っている間にカメラが閉じられた
   if(!lvOn){ window.addEventListener('devicemotion', onLevelMotion); lvOn=true; }
   $('#lvTxt').textContent='';
   return true;
@@ -4709,6 +4724,7 @@ function syncTabbar(){
   $('#tbHome').classList.toggle('on', viewMode==='feed');
   $('#tbHome').querySelector('.sf').className='sf '+(viewMode==='feed'?'sf-home-on':'sf-home');
   $('#tbCal').classList.toggle('on', viewMode==='calendar');
+  [['#tbHome','feed'],['#tbCal','calendar']].forEach(([id,m])=>{ if(viewMode===m) $(id).setAttribute('aria-current','page'); else $(id).removeAttribute('aria-current'); });
 }
 $('#tbHome').onclick=()=>{
   if(viewMode==='feed'){ window.scrollTo({top:0, behavior:'smooth'}); return; }   // ホームでもう一度押す＝いちばん上へ
@@ -4720,9 +4736,16 @@ $('#tbMe').onclick=()=>openProfile();
 let tbHold=null, tbHeld=false;
 $('#tbCam').addEventListener('touchstart',()=>{
   tbHeld=false;
-  tbHold=setTimeout(()=>{ tbHeld=true; haptic(); ensureWho(()=>{ openRecord(null); showModal('recordModal'); $('#photoInput').click(); }); }, 500);
+  tbHold=setTimeout(()=>{ tbHeld=true; haptic(); }, 500);   // 500ms で震えて「アルバム」を予告。開くのは指を離したとき
 },{passive:true});
-['touchend','touchcancel','touchmove'].forEach(ev=>$('#tbCam').addEventListener(ev,()=>clearTimeout(tbHold),{passive:true}));
+['touchcancel','touchmove'].forEach(ev=>$('#tbCam').addEventListener(ev,()=>{ clearTimeout(tbHold); tbHeld=false; },{passive:true}));
+$('#tbCam').addEventListener('touchend',e=>{
+  clearTimeout(tbHold);
+  if(!tbHeld) return;
+  e.preventDefault(); tbHeld=false;                // このあとの click（＝カメラ）は出さない
+  if(who){ openRecord(null); showModal('recordModal'); $('#photoInput').click(); }   // 指を離した操作の中なので iPhone でも開ける
+  else ensureWho(()=>{ openRecord(null); showModal('recordModal'); });            // 名前を選んだ後はシートの「アルバム」から
+});
 $('#tbCam').onclick=()=>{ if(tbHeld){ tbHeld=false; return; } haptic(); ensureWho(()=>openCamera()); };
 syncTabbar();
 
