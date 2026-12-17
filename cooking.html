@@ -663,20 +663,13 @@
       linear-gradient(to right, transparent calc(33.333% - .5px), rgba(255,255,255,.6) calc(33.333% - .5px) calc(33.333% + .5px), transparent calc(33.333% + .5px) calc(66.666% - .5px), rgba(255,255,255,.6) calc(66.666% - .5px) calc(66.666% + .5px), transparent calc(66.666% + .5px)),
       linear-gradient(to bottom, transparent calc(33.333% - .5px), rgba(255,255,255,.6) calc(33.333% - .5px) calc(33.333% + .5px), transparent calc(33.333% + .5px) calc(66.666% - .5px), rgba(255,255,255,.6) calc(66.666% - .5px) calc(66.666% + .5px), transparent calc(66.666% + .5px)); }
   .cam.grid-on .cam-grid { display:block; }
-  .cam-level { position:absolute; inset:0; pointer-events:none; display:none; color:var(--flash); }
+  .cam-level { position:absolute; inset:0; pointer-events:none; display:none; color:var(--paper); }
   .cam.level-on .cam-level { display:block; }
   .cam-level.ok { color:var(--lv-ok); }
-  .lv-line { position:absolute; left:50%; top:50%; width:46%; height:2px; margin-left:-23%; background:currentColor;
-    box-shadow:0 0 0 1px rgba(0,0,0,.25); transition:transform .08s linear; }
-  .lv-line::before, .lv-line::after { content:""; position:absolute; top:-1px; width:12%; height:4px; border-radius:2px; background:currentColor; }
-  .lv-line::before { left:-18%; } .lv-line::after { right:-18%; }
-  .lv-bub { position:absolute; left:50%; top:50%; width:64px; height:64px; margin:-32px 0 0 -32px; border-radius:50%;
-    border:2px solid rgba(255,255,255,.85); display:none; }
-  .lv-bub i { position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%;
-    background:currentColor; box-shadow:0 0 10px currentColor; transition:transform .08s linear; }
-  .cam-level.flat .lv-line { display:none; } .cam-level.flat .lv-bub { display:block; }
-  .lv-txt { position:absolute; left:0; right:0; top:calc(50% + 40px); text-align:center; font-size:13px; font-weight:700;
-    text-shadow:0 1px 3px rgba(0,0,0,.6); }
+  /* 水平器（いつつと同じ）：中央の細い線1本。水平になると明るく長くなる */
+  .lv-line { position:absolute; left:50%; top:50%; width:64px; height:1.5px; margin:-.75px 0 0 -32px; background:currentColor;
+    opacity:.45; box-shadow:0 0 2px rgba(0,0,0,.35); transition:width .15s ease-out, margin .15s ease-out, opacity .15s ease-out; }
+  .cam-level.ok .lv-line { width:84px; margin-left:-42px; opacity:.95; }
   .cam-count { position:absolute; inset:0; display:none; place-items:center; color:#fff; font-size:96px; font-weight:900;
     text-shadow:0 2px 12px rgba(0,0,0,.5); pointer-events:none; }
   .cam-count.show { display:grid; }
@@ -2000,7 +1993,7 @@
     <div class="cam-frame" id="camFrame">
       <video id="camVideo" playsinline muted></video>
       <div class="cam-grid"></div>
-      <div class="cam-level" id="camLevel"><div class="lv-line" id="lvLine"></div><div class="lv-bub"><i id="lvBub"></i></div><div class="lv-txt" id="lvTxt"></div></div>
+      <div class="cam-level" id="camLevel"><div class="lv-line" id="lvLine"></div></div>
       <div class="cam-count" id="camCount"></div>
       <span class="cam-corner tl"></span><span class="cam-corner tr"></span>
       <span class="cam-corner bl"></span><span class="cam-corner br"></span>
@@ -2009,7 +2002,6 @@
   <div class="cam-tools">
     <button id="camGridBtn" aria-pressed="false"><i class="sf sf-grid" aria-hidden="true"></i>グリッド</button>
     <button id="camLevelBtn" aria-pressed="false"><i class="sf sf-level" aria-hidden="true"></i>水平器</button>
-    <button id="camTimerBtn" aria-pressed="false"><i class="sf sf-timer" aria-hidden="true"></i><span id="camTimerLabel">タイマー</span></button>
   </div>
   <div class="cam-bottom">
     <button class="cam-album" id="camAlbumBtn" aria-label="アルバムから選ぶ"><i class="sf sf-album" aria-hidden="true"></i></button>
@@ -3310,7 +3302,7 @@ function renderPanels(){
       </div>
     </div>`;
   }
-  const mem = memoryOfToday();
+  const mem = null;   // 「1年前／1ヶ月前の今日」は出さない（本人のFB）
   if(mem){
     const pic=(mem.rec.photos||[])[0];
     html += `<div class="panel">
@@ -3492,7 +3484,7 @@ let camStream=null, camTrack=null, torchOn=false, torchSupported=false;
 const CAM_AR={'4:3':4/3};   // 撮影は 4:3 の横長に固定（本人の希望）
 let camPref={ar:'4:3',grid:false,level:false,timer:0};
 try{ Object.assign(camPref, JSON.parse(localStorage.getItem('yuzuCam')||'{}')); }catch(e){}
-camPref.ar='4:3';
+camPref.ar='4:3'; camPref.timer=0;   // タイマーはなくした（前に保存した値も切る）
 function saveCamPref(){ try{ localStorage.setItem('yuzuCam', JSON.stringify(camPref)); }catch(e){} }
 let camFacing='environment', camCountTimer=null;
 
@@ -3507,9 +3499,8 @@ function syncCamUI(){
   $('#camRatios').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.ar===camPref.ar));
   $('#cam').classList.toggle('grid-on', !!camPref.grid);
   $('#cam').classList.toggle('level-on', !!camPref.level);
-  [['#camGridBtn',camPref.grid],['#camLevelBtn',camPref.level],['#camTimerBtn',camPref.timer>0]].forEach(([id,on])=>{
+  [['#camGridBtn',camPref.grid],['#camLevelBtn',camPref.level]].forEach(([id,on])=>{
     $(id).classList.toggle('on', !!on); $(id).setAttribute('aria-pressed', on?'true':'false'); });
-  $('#camTimerLabel').textContent = camPref.timer>0 ? camPref.timer+'秒' : 'タイマー';
   $('#camFrame').classList.toggle('mirror', camFacing==='user');
   fitCamFrame();
 }
@@ -3617,7 +3608,6 @@ $('#camRatios').querySelectorAll('button').forEach(b=>b.onclick=()=>{
   camPref.ar=b.dataset.ar; saveCamPref(); haptic(); syncCamUI();
 });
 $('#camGridBtn').onclick=()=>{ camPref.grid=!camPref.grid; saveCamPref(); syncCamUI(); };
-$('#camTimerBtn').onclick=()=>{ camPref.timer = camPref.timer===0?3 : camPref.timer===3?10 : 0; saveCamPref(); syncCamUI(); };
 $('#camLevelBtn').onclick=async()=>{
   if(camPref.level){ camPref.level=false; saveCamPref(); stopLevel(); syncCamUI(); return; }
   const ok=await startLevel(true);
@@ -3636,28 +3626,19 @@ let lvOn=false, lvG=null, lvWasOk=false;
 const LV_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function onLevelMotion(e){
   const g=e.accelerationIncludingGravity; if(!g || g.x==null) return;
-  const sg=LV_IOS?1:-1, a={x:g.x*sg, y:g.y*sg, z:g.z*sg};   // iPhone の向きにそろえる（Android などは符号が逆）
-  const k=.2;                                   // 揺れをならす
-  lvG = lvG ? {x:lvG.x+(a.x-lvG.x)*k, y:lvG.y+(a.y-lvG.y)*k, z:lvG.z+(a.z-lvG.z)*k} : {x:a.x,y:a.y,z:a.z};
-  const {x,y,z}=lvG, box=$('#camLevel'), deg=r=>r*180/Math.PI;
-  let ok=false;
-  if(Math.abs(z) > 8){                          // ほぼ寝かせている＝真上から撮る
-    const tx=deg(Math.atan2(x,Math.abs(z))), ty=deg(Math.atan2(y,Math.abs(z)));
-    const lim=v=>Math.max(-24,Math.min(24,v*3));
-    $('#lvBub').style.transform=`translate(${lim(-tx)}px,${lim(ty)}px)`;
-    const t=Math.hypot(tx,ty); ok=t<1.5;
-    box.classList.add('flat'); $('#lvTxt').textContent = ok ? '真上 OK' : `真上まで ${t.toFixed(1)}°`;
-  }else{                                        // 立てて撮る＝左右の傾き
-    let roll=deg(Math.atan2(x,-y));
-    const ang=(screen.orientation && screen.orientation.angle) || window.orientation || 0;
-    roll=((roll-ang+540)%360)-180;
-    $('#lvLine').style.transform=`rotate(${-roll}deg)`;
-    ok=Math.abs(roll)<1;
-    box.classList.remove('flat'); $('#lvTxt').textContent = ok ? '水平 0°' : `${roll>0?'+':''}${roll.toFixed(1)}°`;
-  }
-  box.classList.toggle('ok', ok);
-  if(ok && !lvWasOk) haptic();                  // ぴったりになった瞬間だけ小さく震える
-  lvWasOk=ok;
+  const sg=LV_IOS?1:-1;                          // iPhone の向きにそろえる（Android などは符号が逆）
+  const k=.25;                                   // Web の値は揺れが大きいので軽くならす（いつつの gravity は OS がならし済み）
+  lvG = lvG ? {x:lvG.x+(g.x*sg-lvG.x)*k, y:lvG.y+(g.y*sg-lvG.y)*k} : {x:g.x*sg, y:g.y*sg};
+  const {x,y}=lvG;
+  // いつつと同じ計算：直立で0、左右に傾けると±（端末そのものの傾き）
+  const roll=Math.atan2(x,-y)*180/Math.PI;
+  const dev=roll-Math.round(roll/90)*90;         // いちばん近い90°（縦・横）からのずれ
+  const ang=(screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  $('#lvLine').style.transform=`rotate(${-(roll-ang)}deg)`;   // 端末と逆に回す＝本物の水平器
+  const box=$('#camLevel');
+  if(lvWasOk){ if(Math.abs(dev)>2.0) lvWasOk=false; }      // 出るのは2.0°を超えたとき（チラつき防止）
+  else if(Math.abs(dev)<1.2){ lvWasOk=true; haptic(); }      // 入るのは1.2°未満
+  box.classList.toggle('ok', lvWasOk);
 }
 async function startLevel(fromTap){
   if(typeof DeviceMotionEvent==='undefined'){ if(fromTap) toast('この端末では水平器を使えません'); return false; }
@@ -3668,7 +3649,6 @@ async function startLevel(fromTap){
   }
   if(!$('#cam').classList.contains('show')) return null;   // 待っている間にカメラが閉じられた
   if(!lvOn){ window.addEventListener('devicemotion', onLevelMotion); lvOn=true; }
-  $('#lvTxt').textContent='';
   return true;
 }
 function stopLevel(){ if(lvOn){ window.removeEventListener('devicemotion', onLevelMotion); lvOn=false; } lvG=null; lvWasOk=false; }
