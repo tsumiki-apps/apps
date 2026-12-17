@@ -30,7 +30,7 @@
 
 ## 小さな動き（2026-11-29 追加・見本は `_tn_見本.html`「小さな動き」）
 動画「アプリの小さな動き16選」から13個を採用（07 送信・09 トースト・14 引っぱって更新は見送り・08 は `.tn-skel` のまま）。
-- CSSだけ：`.tn-press`（押すと沈む）／`.tn-switch` は押している間つまみが伸びる／`.tn-ring` は `style="--p:40"`、終わったら `.tn-done` で ✓ に変わる（`.tn-spin` も同じ）／`.tn-count` は数字の丸（`hidden` を外すと弾んで出る）／`.tn-float` は `placeholder=" "` の入力欄＋後ろに `<label>`／`.tn-sheet` は開くと狭い画面では下から、広い画面ではふわっと出る。
+- CSSだけ：`.tn-press`（押すと沈む）／`.tn-switch` は押している間つまみが伸びる／`.tn-ring` は `style="--p:40"`、終わったら `.tn-done` で ✓ に変わる（`.tn-spin` も同じ）／`.tn-count` は数字の丸（`hidden` を外すとすっと出る）／`.tn-float` は `placeholder=" "` の入力欄＋後ろに `<label>`／`.tn-sheet` は開くと狭い画面では下から、広い画面ではふわっと出る。
 - JSあり：`TN.play(el,'tn-shake'|'tn-pop'|'tn-wiggle')` で一回きりの動きを鳴らし直す（終わったら自分でクラスを外す。`tn-pop` の点が残っている間は外さない）／`TN.stagger(list, fn, 120)` で順にずらす（前の予約は消す）／`TN.closeSheet(dlg)` で下げてから閉じる／`.tn-ripple` は付けるだけ（押した位置は自動で渡る）／`TN.swipe(id, fn, {label})` ですべらせて確定（Enter でも確定・`reset()` で戻す）。
 - 動きを減らす設定：動きは一瞬で終わるが ✓ やバッジは見える。`stagger` はずらさず一度に、`closeSheet` はすぐ閉じる。
 - 実測（ヘッドレスChrome・29項目）と8幅のはみ出し0は確認済み。**実機iPhoneの指の操作（とくに swipe）は未検証**。
