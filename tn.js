@@ -252,7 +252,10 @@
   /* ── 7 · 右へすべらせて確定（.tn-swipe） ──────────────────
      TN.swipe('sw', onDone, { label: 'すべらせて削除', at: 0.85 })
      at … どこまで引いたら確定にするか（0〜1）。届かなければばねで戻る。
-     戻り値の reset() で最初の状態に戻せる。 */
+     戻り値の reset() で最初の状態に戻せる。
+     離した時の勢いも見る（apple-design・2026-12-17）：その速さのまま進んだら止まる所を
+     iPhone のスクロールと同じ式で予測し、そこが at を越えていれば確定。止めてから離したら勢いは0。
+     両端では止めずにゴムのように伸びる（越えた量に応じて、だんだん重くなる）。 */
   var ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
               'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
               '<path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -270,12 +273,16 @@
     knob.setAttribute('aria-label', (o.label || 'すべらせて確定') + '（Enterでも確定）');
     // 中身は作り直す（もとの子要素は消える）。同じ要素に2回呼んだら、新しい reset() だけが効く
 
-    var startX = 0, dx = 0, max = 0, done = false, pid = null;
+    var startX = 0, dx = 0, max = 0, done = false, pid = null, hist = [];
+    // 端を越えた分：引くほど重くなる（Apple の rubber band の式。c=0.55）
+    function rubber(over, dim) { return (over * dim * 0.55) / (dim + 0.55 * Math.abs(over)); }
+    // 離した速さ（px/秒）から、そのまま減速して止まるまでに進む距離（減速率 0.99）
+    function project(v) { return (v / 1000) * 0.99 / (1 - 0.99); }
     function measure() { max = Math.max(0, el.clientWidth - 52); }
     function draw(v) {
       knob.style.transform = 'translateX(' + v + 'px)';
       fill.style.width = (v + 52) + 'px';
-      fill.style.opacity = Math.min(1, v / 40);   // 止まっている間は塗りを見せない（つまみが青い輪に見える）
+      fill.style.opacity = Math.max(0, Math.min(1, v / 40));   // 止まっている間は塗りを見せない（つまみが青い輪に見える）
     }
     function finish() {
       if (done) return;
@@ -292,17 +299,25 @@
       // 追うのは最初の1本の指（左ボタン）だけ。2本目の指や右クリックは無視
       if (done || pid !== null || !e.isPrimary || e.button !== 0) return;
       pid = e.pointerId; startX = e.clientX; dx = 0; measure();
+      hist = [{ t: e.timeStamp, x: e.clientX }];
       el.classList.add('tn-dragging');
       try { knob.setPointerCapture(pid); } catch (err) {}
     });
     knob.addEventListener('pointermove', function (e) {
       if (e.pointerId !== pid) return;
-      dx = Math.max(0, Math.min(max, e.clientX - startX));
+      var raw = e.clientX - startX;
+      // 枠は overflow:hidden で、つまみと枠のすき間は4px。伸びるのはその内側まで（式の上限は dim そのもの＝dim 4 で最大4px）
+      dx = raw < 0 ? rubber(raw, 4) : raw > max ? max + rubber(raw - max, 4) : raw;
       draw(dx);
+      hist.push({ t: e.timeStamp, x: e.clientX });
+      if (hist.length > 6) hist.shift();
     });
     knob.addEventListener('pointerup', function (e) {
       if (e.pointerId !== pid) return;
-      if (max > 0 && dx >= max * at) finish(); else springBack();
+      var a = hist[0], b = hist[hist.length - 1], v = 0;
+      if (b.t > a.t && e.timeStamp - b.t < 80) v = (b.x - a.x) / ((b.t - a.t) / 1000);
+      var land = dx + (v > 0 ? project(v) : 0);   // 右向きの勢いだけ足す
+      if (max > 0 && land >= max * at) finish(); else springBack();
     });
     // 取り消し（iOS の画面端スワイプ・通知の引き下ろしなど）は、どこまで引いていても確定しない
     knob.addEventListener('pointercancel', function (e) { if (e.pointerId === pid) springBack(); });
