@@ -54,7 +54,8 @@ COMMENT_RES = [
 ]
 
 # ── 色の書き方 ──────────────────────────────────────────────────
-HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b")
+# $('#feed') や querySelector("#fab") のような要素の指定は色ではない（直前が ( と引用符）。
+HEX_RE = re.compile(r"(?<![(]['\"])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b")
 FUNC_RE = re.compile(r"\b(?:rgb|rgba|hsl|hsla)\(\s*[^)]{1,80}\)")
 # 色名は「color: red」のように色のプロパティに付いているときだけ拾う（本文の"red"を誤検出しない）
 PROP = (r"(?:color|background|background-color|border-color|border-top-color|"
