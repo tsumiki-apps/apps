@@ -2974,7 +2974,7 @@ function renderNotifList(){
     html+=`<button class="np-it ${unread?'un':''}" data-open="${n.rec.id}">
       <span class="np-av">${avatarInner(n.who)}<span class="np-bd"><i class="sf ${n.sf||'sf-bell'}" aria-hidden="true"></i></span></span>
       <span class="np-tx"><b>${esc(dispName(n.who)||'だれか')}</b> が${n.act}${sub}<span class="np-tm">${fmtAgo(n.ts)}</span></span>
-      ${pic?`<img class="np-th" src="${pic}" alt="" loading="lazy" decoding="async">`:`<span class="np-th"><i class="sf sf-fork" aria-hidden="true"></i></span>`}
+      ${pic?`<img class="np-th" ${thumbSrc(pic,200)} alt="" loading="lazy" decoding="async">`:`<span class="np-th"><i class="sf sf-fork" aria-hidden="true"></i></span>`}
     </button>`;
   });
   body.innerHTML=html;
@@ -3058,6 +3058,18 @@ function allTags(){
   allRecords.forEach(r=>(r.tags||[]).forEach(t=>set.add(t)));
   return [...set];
 }
+/* 一覧用の小さい写真。Supabase の画像変換で幅を落として配る（元の写真はそのまま）。
+   一覧に元の大きさ（1600px）を並べると、iPhone の Safari がメモリ不足で落ちる。
+   変換できないときは data-orig の元写真に戻す（下の error の見張り） */
+function thumbSrc(p, w){
+  const k='/storage/v1/object/public/';
+  if(typeof p!=='string' || !p.includes(k)) return `src="${p}"`;
+  return `src="${p.replace(k,'/storage/v1/render/image/public/')}?width=${w}&quality=70" data-orig="${p}"`;
+}
+document.addEventListener('error', e=>{
+  const t=e.target;
+  if(t && t.tagName==='IMG' && t.dataset.orig && t.src!==t.dataset.orig) t.src=t.dataset.orig;
+}, true);
 /* 送りボタンの山かっこ（線画。fill なし・currentColor・端と角は丸） */
 const CHEVRON = pts => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${pts}"/></svg>`;
 /* 写真を横に送れる形にして返す。一覧カードと詳細で同じ見た目を使う。
@@ -3066,7 +3078,7 @@ function carouselHTML(photos, extraClass, lb){
   const many = photos.length>1;
   return `<div class="multi${extraClass?' '+extraClass:''}">
       <div class="cover-track">${photos.map((p,i)=>
-        `<img class="cover" src="${p}"${lb?` data-lb="${i}"`:''} loading="${(lb&&!i)?'eager':'lazy'}" decoding="async">`).join('')}</div>
+        `<img class="cover" ${lb?`src="${p}"`:thumbSrc(p,720)}${lb?` data-lb="${i}"`:''} loading="${(lb&&!i)?'eager':'lazy'}" decoding="async">`).join('')}</div>
       ${many ? (photos.length<=6
          ? `<div class="dots">${photos.map((_,i)=>`<i class="${i?'':'on'}"></i>`).join('')}</div>`
          : `<span class="count"><b>1</b>/${photos.length}</span>`) : ''}
@@ -3116,7 +3128,7 @@ function recordListGrandmaHTML(list){
     if(mk!==lastMonth){ html+=`<div class="month-head">${fmtMonth(mk)}</div>`; lastMonth=mk; }
     const photos=r.photos||[];
     const cover = photos.length
-      ? `<img class="cover" src="${photos[0]}" loading="lazy" decoding="async">`
+      ? `<img class="cover" ${thumbSrc(photos[0],720)} loading="lazy" decoding="async">`
       : `<div class="cover placeholder">🍽️</div>`;
     const isNew = (r.createdAt||0) > lastSeen;
     html += `
@@ -3405,7 +3417,7 @@ function renderPanels(){
     html += `<div class="panel">
       <div class="p-title">🎞️ ${mem.label}</div>
       <div class="memo-row" data-open="${mem.rec.id}">
-        ${pic? `<img src="${pic}" loading="lazy" decoding="async">` : `<div class="ph">🍽️</div>`}
+        ${pic? `<img ${thumbSrc(pic,200)} loading="lazy" decoding="async">` : `<div class="ph">🍽️</div>`}
         <div><div class="nm">${esc(mem.rec.name)}</div><div class="dt">${fmtDate(mem.rec.date)}</div></div>
       </div>
     </div>`;
@@ -4489,7 +4501,7 @@ function renderRequests(){
       const pic=(r.photos||[])[0];
       const names=[...new Set(allReactions.filter(x=>x.record_id===r.id && x.emoji===WANT_EMOJI).map(x=>dispName(x.who)))].join('・');
       return `<div class="req-item" data-open="${r.id}">
-        ${pic? `<img src="${pic}">` : `<div class="ph">🍽️</div>`}
+        ${pic? `<img ${thumbSrc(pic,200)} loading="lazy" decoding="async">` : `<div class="ph">🍽️</div>`}
         <div><div class="nm">🙏 ${wantCount(r.id)}　${esc(r.name)}</div>
         <div class="sub">${esc(names)}${names?' が食べたい　•　':''}${fmtDate(r.date)}</div></div>
       </div>`;
@@ -4555,11 +4567,11 @@ function renderReport(){
     ${loved?`
       <div class="rep-sec">いちばん愛されたごはん</div>
       <div class="req-item" data-open="${loved.id}" style="border-bottom:none">
-        ${(loved.photos||[])[0]? `<img src="${(loved.photos||[])[0]}">` : `<div class="ph">🍽️</div>`}
+        ${(loved.photos||[])[0]? `<img ${thumbSrc((loved.photos||[])[0],200)}>` : `<div class="ph">🍽️</div>`}
         <div><div class="nm">${esc(loved.name)}</div>
         <div class="sub">❤️ ${likesFor(loved.id).length}　💬 ${commentsFor(loved.id).length}　${CARD_REACT.join('')} ${reactionsFor(loved.id).length}</div></div>
       </div>`:''}
-    ${photos.length?`<div class="rep-sec">この月の食卓</div><div class="rep-photos">${photos.map(p=>`<img src="${p}" loading="lazy" decoding="async">`).join('')}</div>`:''}
+    ${photos.length?`<div class="rep-sec">この月の食卓</div><div class="rep-photos">${photos.map(p=>`<img ${thumbSrc(p,300)} loading="lazy" decoding="async">`).join('')}</div>`:''}
     <div style="height:20px"></div>`;
   bindReportNav();
   body.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>{
@@ -4600,7 +4612,7 @@ function renderCalendar(){
   const recs=(byDate[calSel]||[]).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   const items = recs.length ? recs.map(r=>{
       const pic=(r.photos||[])[0];
-      return `<div class="cal-it" data-id="${r.id}">${pic?`<img class="pic" src="${pic}" loading="lazy" decoding="async" alt="">`:`<div class="pic">🍽️</div>`}
+      return `<div class="cal-it" data-id="${r.id}">${pic?`<img class="pic" ${thumbSrc(pic,300)} loading="lazy" decoding="async" alt="">`:`<div class="pic">🍽️</div>`}
         <div class="bd"><div class="nm">${esc(r.name)}</div>${r.note?`<div class="hk">${esc(r.note)}</div>`:''}</div>${heartHTML(r.id)}</div>`;
     }).join('') : `<div class="none">記録なし</div>`;
   const html = `
@@ -4633,7 +4645,7 @@ function openDay(ds){
     recs.map(r=>{
       const pic=(r.photos||[])[0];
       const cov = pic
-        ? `<img src="${pic}" loading="lazy" decoding="async" style="width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none">`
+        ? `<img ${thumbSrc(pic,200)} loading="lazy" decoding="async" style="width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none">`
         : `<div style="width:64px;height:64px;border-radius:12px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;flex:none;font-size:26px">🍽️</div>`;
       return `<div class="day-item" data-id="${r.id}" style="display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer">${cov}<div><div style="font-weight:700">${esc(r.name)}</div><div style="font-size:12px;color:var(--sub);margin-top:2px">❤️ ${likesFor(r.id).length}　💬 ${commentsFor(r.id).length}</div></div></div>`;
     }).join('');
@@ -4693,7 +4705,7 @@ function reactionRowHTML(id){
 function storySlideHTML(r){
   const photos=r.photos||[];
   const photo = photos.length
-    ? `<div class="st-photo-wrap"><img class="st-photo" src="${photos[0]}" loading="lazy" decoding="async"></div>`
+    ? `<div class="st-photo-wrap"><img class="st-photo" ${thumbSrc(photos[0],1080)} loading="lazy" decoding="async"></div>`
     : `<div class="st-photo-wrap">🍽️</div>`;
   const sub=[makerLabel(r), fmtDate(r.date)].filter(Boolean).join('　•　');
   return `<div class="st-slide" data-id="${r.id}">
