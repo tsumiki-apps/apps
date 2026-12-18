@@ -924,10 +924,12 @@
   .view-fade { animation: viewFade .32s ease both; }
   /* 記録カードのやさしい立ち上がり */
   @keyframes entryIn { from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;} }
-  .feed .entry { animation: entryIn .34s ease both; }
+  /* 入場アニメは作り直したときの上の数枚だけ（.enter）。270枚全部にかけると、
+     他の画面からホームに戻るたびに全カードが動き直して重い */
+  .feed .entry.enter { animation: entryIn .34s ease both; }
   /* 「動きを減らす」設定の端末では演出を無効化 */
   @media (prefers-reduced-motion: reduce){
-    body, .view-fade, .feed .entry, .modal { animation:none !important; }
+    body, .view-fade, .feed .entry.enter, .modal { animation:none !important; }
     .modal-bg, .lightbox, .story { transition:none !important; }
   }
 </style>
@@ -3483,6 +3485,7 @@ function renderFeed(){
   }
   _feedSig=sig;
   feed.innerHTML=recordListHTML(list, {groupByMonth: sortMode!=='added'});
+  feed.querySelectorAll('.entry').forEach((e,i)=>{ if(i<6){ e.classList.add('enter'); e.addEventListener('animationend',()=>e.classList.remove('enter'),{once:true}); } });
   bindEntries(feed);
 }
 
@@ -4857,7 +4860,8 @@ function showMainView(){
   $('#notifPage').style.display = viewMode==='notif'?'':'none';
   $('#mePage').style.display = viewMode==='me'?'':'none';
   renderCurrentView();
-  fadeView({calendar:$('#calendar'), notif:$('#notifPage'), me:$('#mePage')}[viewMode] || $('#feed'));
+  // ホームの一覧（数万pxの高さ）には画面ごとのフェードをかけない。全体が1枚の重い層になる
+  fadeView({calendar:$('#calendar'), notif:$('#notifPage'), me:$('#mePage')}[viewMode]);
 }
 function setMainView(m){
   if(viewMode===m){ scrollToTop(); return; }
