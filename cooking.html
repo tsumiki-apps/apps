@@ -3063,12 +3063,18 @@ function allTags(){
    変換できないときは data-orig の元写真に戻す（下の error の見張り） */
 function thumbSrc(p, w){
   const k='/storage/v1/object/public/';
-  if(typeof p!=='string' || !p.includes(k)) return `src="${p}"`;
-  return `src="${p.replace(k,'/storage/v1/render/image/public/')}?width=${w}&quality=70" data-orig="${p}"`;
+  if(typeof p!=='string' || !p.includes(k)) return `src="${esc(p)}"`;
+  const t = p.replace(k,'/storage/v1/render/image/public/') + (p.includes('?')?'&':'?') + `width=${w}&quality=70`;
+  return `src="${esc(t)}" data-orig="${esc(p)}"`;
 }
 document.addEventListener('error', e=>{
   const t=e.target;
-  if(t && t.tagName==='IMG' && t.dataset.orig && t.src!==t.dataset.orig) t.src=t.dataset.orig;
+  if(t && t.tagName==='IMG' && t.dataset.orig && t.src!==t.dataset.orig){
+    // 縮小版が取れない＝一覧が元の大きさに戻り、また落ちやすくなる。気づけるように数えておく
+    window._thumbFallbacks=(window._thumbFallbacks||0)+1;
+    if(window._thumbFallbacks===1) console.warn('縮小版が取れず元の写真で表示しました', t.src);
+    t.src=t.dataset.orig;
+  }
 }, true);
 /* 送りボタンの山かっこ（線画。fill なし・currentColor・端と角は丸） */
 const CHEVRON = pts => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${pts}"/></svg>`;
@@ -4705,7 +4711,7 @@ function reactionRowHTML(id){
 function storySlideHTML(r){
   const photos=r.photos||[];
   const photo = photos.length
-    ? `<div class="st-photo-wrap"><img class="st-photo" ${thumbSrc(photos[0],1080)} loading="lazy" decoding="async"></div>`
+    ? `<div class="st-photo-wrap"><img class="st-photo" ${thumbSrc(photos[0],800)} loading="lazy" decoding="async"></div>`
     : `<div class="st-photo-wrap">🍽️</div>`;
   const sub=[makerLabel(r), fmtDate(r.date)].filter(Boolean).join('　•　');
   return `<div class="st-slide" data-id="${r.id}">
@@ -4841,7 +4847,8 @@ $('#viewSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{
    iPhone の Safari がメモリ不足で落ちる（270品の一番下から1回で198枚を読んだ） */
 function scrollToTop(){
   const far = window.scrollY > window.innerHeight*1.5;
-  window.scrollTo({top:0, behavior: far? 'instant' : 'smooth'});
+  if(far) window.scrollTo(0,0);   // 古い iOS でも確実に一瞬で（'instant' を使わない）
+  else window.scrollTo({top:0, behavior:'smooth'});
 }
 /* フィード・カレンダー・お知らせのどれか1つだけ見せる */
 function showMainView(){
