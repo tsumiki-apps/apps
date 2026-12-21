@@ -3066,6 +3066,10 @@ function renderUnkBadge(){
   const n=unkTxs().filter(t=>!(t.note||'').trim()).length;
   const b=document.getElementById('unkBadge');if(!b)return;
   if(n>0){b.textContent=n;b.style.display='';}else b.style.display='none';
+}
+// 仕分け・メモのあとだけ呼ぶ：不明の数と期間タブの丸を更新（render() の中では呼ばない＝二重に描かない）
+function refreshSortMarks(){
+  renderUnkBadge();
   const mt=document.getElementById('monthTabs');if(mt&&mt.style.display!=='none'){const x=mt.scrollLeft;renderMonthTabs();mt.scrollLeft=x;}
 }
 function sortCardHtml(t,cls){
@@ -3139,14 +3143,14 @@ function commitSort(id,v){
   const loc=findTxLocation(id);if(!loc)return;
   loc.tx.sort=v;(state.sortUndo=state.sortUndo||[]).push(id);
   const lv=document.getElementById('sortLive');if(lv)lv.textContent=`${displayMerchantName(loc.tx.description)}：${v==='ok'?'明らか':'不明'}`;
-  save();renderSortTab();renderUnkBadge();
+  save();renderSortTab();refreshSortMarks();
 }
 function sortUndo(){
   const st=state.sortUndo||[];let id;
   while((id=st.pop())){const loc=findTxLocation(id);if(loc&&loc.tx.sort){delete loc.tx.sort;save();
     const k=loc.tx.cycleOverride||loc.key;if(k&&k!==state.currentMonth&&data.months[k]){state.currentMonth=k;render();return;}
     break;}}
-  renderSortTab();renderUnkBadge();
+  renderSortTab();refreshSortMarks();
 }
 document.addEventListener('keydown',e=>{
   if(state.currentTab!=='sort'||e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;
@@ -3190,12 +3194,12 @@ let _unkCommitting=false;
 function commitUnkNote(id,v){
   if(_unkCommitting||state.unkOpen!==id)return;_unkCommitting=true;
   // 押した先（明らか・別の行）の click を待ってから閉じる
-  setTimeout(()=>{_unkCommitting=false;if(state.unkOpen!==id){return;}saveTxNote(id,v);state.unkOpen=null;renderUnkTab();renderUnkBadge();},160);
+  setTimeout(()=>{_unkCommitting=false;if(state.unkOpen!==id){return;}saveTxNote(id,v);state.unkOpen=null;renderUnkTab();refreshSortMarks();},160);
 }
 function unkMarkOk(id){
   const ta=document.getElementById('unkIn_'+id);if(ta)saveTxNote(id,ta.value);
   const loc=findTxLocation(id);if(!loc)return;
-  loc.tx.sort='ok';state.unkOpen=null;save();renderUnkTab();renderUnkBadge();
+  loc.tx.sort='ok';state.unkOpen=null;save();renderUnkTab();refreshSortMarks();
 }
 function switchTab(t){if(typeof exitSelectMode==='function')exitSelectMode();const prev=state.currentTab;state.currentTab=t;render();if(prev!==t){const el=document.getElementById('tab-'+t);if(el){el.classList.remove('tab-in');void el.offsetWidth;el.classList.add('tab-in');}}window.scrollTo({top:0,behavior:'smooth'});}
 
@@ -3905,7 +3909,7 @@ function saveTxNote(id,val){
   if((loc.tx.note||'')===v)return;
   if(v)loc.tx.note=v; else delete loc.tx.note;
   save();
-  renderTransactions();renderUnkBadge();
+  renderTransactions();refreshSortMarks();
 }
 
 // ===== カテゴリの手動変更＋記憶 =====
