@@ -175,6 +175,13 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);margin:0;pad
 .month-tab{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:6px 13px;line-height:1.22;min-height:44px;box-sizing:border-box}
 .month-tab .mt-period{font-size:12px}
 .month-tab .mt-amt{font-size:11px;font-weight:600;opacity:.82}
+/* 期間タブの左の丸＝仕分けの進み（途中＝茶・不明が残る＝赤茶の?・全部明らか＝緑の✓） */
+.month-tab.has-ring{flex-direction:row;align-items:center;gap:9px;padding-left:9px}
+.month-tab .mt-col{display:flex;flex-direction:column;gap:1px}
+.mt-ring{width:28px;height:28px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(var(--rc) var(--rp),var(--line) 0)}
+.mt-ring b{width:20px;height:20px;border-radius:50%;background:var(--card);display:grid;place-items:center}
+.mt-ring .ic{width:13px;height:13px}
+.mt-ring.ok{--rc:var(--green);color:var(--green)}.mt-ring.q{--rc:var(--warn);color:var(--warn)}.mt-ring.prog{--rc:var(--accent)}
 /* 未処理キューバナー */
 .queue-banner{display:flex;gap:8px;margin-bottom:12px}
 .queue-item{flex:1;display:flex;align-items:center;gap:8px;padding:11px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-family:inherit;font-size:13px;color:var(--text);cursor:pointer;box-shadow:0 1px 2px var(--sh);text-align:left}
@@ -3059,6 +3066,7 @@ function renderUnkBadge(){
   const n=unkTxs().filter(t=>!(t.note||'').trim()).length;
   const b=document.getElementById('unkBadge');if(!b)return;
   if(n>0){b.textContent=n;b.style.display='';}else b.style.display='none';
+  const mt=document.getElementById('monthTabs');if(mt&&mt.style.display!=='none'){const x=mt.scrollLeft;renderMonthTabs();mt.scrollLeft=x;}
 }
 function sortCardHtml(t,cls){
   const note=(t.note||'').trim();
@@ -3218,6 +3226,17 @@ function renderQueueBanner(){
   el.style.display='';
   el.innerHTML=`<div class="queue-banner">${items.join('')}</div>`;
 }
+function sortStat(m){
+  const off=offsetHiddenIds(m);const a=cycleTxs(m).filter(t=>sortable(t)&&!off.has(t.id));
+  const d=a.filter(t=>t.sort).length,q=a.filter(t=>t.sort==='q'&&!(t.note||'').trim()).length;
+  return{n:a.length,d,q,done:a.length>0&&d===a.length};
+}
+function monthRing(m){
+  const s=sortStat(m);if(!s.n)return '';
+  const k=s.done?(s.q?'q':'ok'):'prog';const pc=Math.round(s.d/s.n*100);
+  const lab=s.done?(s.q?`仕分け済み・不明${s.q}件`:'仕分け済み'):`仕分け ${s.d}/${s.n}`;
+  return `<span class="mt-ring ${k}" style="--rp:${pc}%" role="img" aria-label="${lab}"><b>${k==='ok'?ic('ok'):k==='q'?ic('q'):''}</b></span>`;
+}
 function renderMonthTabs(){
   const wrap=document.getElementById('monthTabs');
   const months=allCycleKeys().reverse();
@@ -3226,7 +3245,8 @@ function renderMonthTabs(){
     const tot=txs.reduce((s,t)=>s+billedAmt(t),0);
     const ym=String(m).match(/^(\d{4})-(\d{2})/);
     const yr=ym?("'"+ym[1].slice(2)+" "):'';
-    return `<div class="month-tab ${m===state.currentMonth?'active':''}" onclick="switchMonth('${m}')"><span class="mt-period">${yr}${cycleLabel(m)}</span><span class="mt-amt">¥${tot.toLocaleString()}</span></div>`;
+    const rg=monthRing(m);
+    return `<div class="month-tab ${m===state.currentMonth?'active':''} ${rg?'has-ring':''}" onclick="switchMonth('${m}')">${rg}<span class="mt-col"><span class="mt-period">${yr}${cycleLabel(m)}</span><span class="mt-amt">¥${tot.toLocaleString()}</span></span></div>`;
   }).join('');
 }
 function switchMonth(m){exitSelectMode();state.currentMonth=m;render();}
@@ -3885,7 +3905,7 @@ function saveTxNote(id,val){
   if((loc.tx.note||'')===v)return;
   if(v)loc.tx.note=v; else delete loc.tx.note;
   save();
-  renderTransactions();
+  renderTransactions();renderUnkBadge();
 }
 
 // ===== カテゴリの手動変更＋記憶 =====
