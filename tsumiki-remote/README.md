@@ -20,6 +20,7 @@ iPhone (PWA)  ──https──▶  Tailscale  ──▶  Mac:8787 (server.js)  
 | `launchagents/*.plist` | ログイン時に ①サーバー（`com.tsumiki.remote`）②caffeinate（`awake`）③Tailscale（`tailscaled`）を自動起動（この Mac では 2026-11-17 から `awake` を止め、眠らせない役は Amphetamine） |
 | `public/sw.js` | 画面一式を iPhone の中に置いておく係（Service Worker）。Mac に届かなくても真っ白にしない |
 | `public/icon-180.png` `icon-512.png` | ホーム画面のアイコン（`bin/make_icon.py` で作る） |
+| `lib/relogin.js` | 席を使わずにログインし直す（`claude auth login` を裏で動かす） |
 | `lib/auth.js` | Claude のログインの期限の「判断」だけの小さな部屋（→「Claude のログインの期限」） |
 | `camera/` | Mac の内蔵カメラで1枚撮る専用アプリ（`build.sh` で `~/Applications/つみきカメラ.app` に作る）。node はカメラの許可を持てないので、許可はこのアプリだけに持たせ `open` で起こす。撮った物は iCloud の `つみきカメラ/` にも置き、画面の「プレビュー」「ファイル App」で開ける。形は 9:16（既定）・16:9・4:3・正方形。幕が掛かっていても撮れる |
 | `lib/lockgate.js` | つみきロック（Mac の幕）とのやりとりと、パスキーの確かめ（→「Mac の幕」） |
@@ -795,6 +796,21 @@ CLI のログインの更新用の鍵（refresh token）が朝5:05 に期限を�
 - 覚え書きは `~/.tsumiki-remote/auth.json`（`{notified}`）。再起動で鳴り直さない。
 
 **② 切れたら、その場で入り直せる**
+**2026-12-23 から席を使わない。** 帯（または ⋯ →「ログインし直す」）を押すと、サーバーが公式の
+`claude auth login` を裏で1本だけ動かし（`lib/relogin.js`）、`/api/relogin` でURLとコードだけをやりとりする。
+本人がするのは「1 サインインを開く → 承認 → コピー」「2 コードを貼る」だけ。
+
+- なぜ変えたか＝席の `/login` は人が見る画面なので、文言や折り返しが変わるたびに止まった
+  （10/2・10/28・11/24 に2回・12/23）。`claude auth login` はURLが1行・成否は終了コードで分かる。
+- 途中で画面が読み込み直されても、帯を押せば同じURLの続きから。30分で片付ける。
+- コードが通らなければ新しいURLを自動で用意する。**失敗しても今のログインは残る**（ダミーの鍵で実測・2.1.356）。
+- クリップボードが読めない・違う物が入っているときは欄を出す。コードを貼った瞬間に送る。
+  形が `英数字#英数字` でなければ Mac に送らない。コードはログに出さない。
+- Claude Code が更新されたら、隔離した置き場でURLが出るかを自動で点検する（10分おきに版を見る・印は
+  `~/.tsumiki-remote/relogin-probe.json`）。だめなときだけ iPhone に知らせる＝期限の日より前に直せる。
+- 確認＝`node bin/relogin_check.js`（架空）／`--real`（本物の CLI・隔離）。稽古場は架空のコード `good…#…` で通る。
+
+以下は**予備の道**（上が動かないときだけ、シートに「席で入り直す」が出る）。
 帯を押す（または ⋯ →「Claude にログインし直す」）と、
 `POST /api/login {name}` がその席に `/login` を打ち、
 `GET /api/loginurl?name=` が画面に出たサインインのURLを拾って返す。

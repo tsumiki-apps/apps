@@ -24,6 +24,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const AUTH = require('../lib/auth');
+const { createRelogin } = require('../lib/relogin');
 
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -122,6 +123,14 @@ function readBody(req) {
   });
 }
 
+// 本番と同じ部品（lib/relogin.js）に、架空の claude をつなぐ。good で始まるコードだけ通る
+const relogin = createRelogin({ bin: process.execPath, args: [path.join(FIX, 'fake_claude.js')],
+  env: { FAKE_MS: '1200' }, log: (s) => say('→ ' + s),
+  onDone() {
+    AUTH_STATE = Object.assign(AUTH.stateOf(FAKE_KEYCHAIN_OK, Date.now()), { renewedAt: Date.now(), renewedBy: 'login' });
+  } });
+process.on('exit', () => relogin.cancel());
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -158,6 +167,14 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/pane') {
     return json(res, 200, { name: url.searchParams.get('name') || 'renshu1',
       text: screen(), status: phase === 'idle' ? 'busy' : 'waiting', quietMs: 0 });
+  }
+
+  if (p === '/api/relogin') {
+    if (req.method === 'GET') return json(res, 200, relogin.view());
+    const b = await readBody(req);
+    if (b.action === 'start') return json(res, 200, relogin.start());
+    const r = relogin.submit(b.code);
+    return r.ok ? json(res, 200, relogin.view()) : json(res, 409, { error: r.error });
   }
 
   if (p === '/api/login' && req.method === 'POST') {

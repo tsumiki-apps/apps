@@ -624,17 +624,21 @@ function authNotify(state, deadline) {
   if (state === 'ok' && !(prev === 'expired' || prev === 'soon')) return;
   const say = AUTH.notifyText(state, deadline);
   if (!say) return;
+  if (!ntfySay(say)) return;
+  const when = AUTH.whenText(deadline);
+  console.log(`auth ${state}${when ? '（' + when + '）' : ''} → iPhone に知らせた`);
+}
+function ntfySay(say) {
   let topic = '';
   try { topic = fs.readFileSync(path.join(CONF_DIR, 'ntfy-topic'), 'utf8').trim(); }
-  catch (e) { return; }
-  if (!topic) return;
+  catch (e) { return false; }
+  if (!topic) return false;
   // ⚠️ 日本語の見出しは curl 経由で送る（hooks/ntfy-notify.sh と同じ道）。
   //    node の fetch はヘッダに非ASCIIを載せると弾く
   execFile('/usr/bin/curl', ['-s', '-m', '5',
     '-H', 'Title: ' + say.title, '-H', 'Tags: ' + say.tags, '-H', 'Priority: ' + say.priority,
     '-d', say.body, 'https://ntfy.sh/' + topic], { timeout: 8000 }, () => {});
-  const when = AUTH.whenText(deadline);
-  console.log(`auth ${state}${when ? '（' + when + '）' : ''} → iPhone に知らせた`);
+  return true;
 }
 
 // 入り直した印。画面の緑の帯に使う（帯が黙って消えるだけだと、通ったのか分からない
@@ -696,6 +700,50 @@ function authSnapshot() {
 // ＝生きていれば5分に1回、切れていれば45秒に1回。
 setInterval(authSnapshot, 60 * 1000);
 authSnapshot();   // 起動した直後にも1回（再起動をまたいで黙り込まないように）
+
+// ------------------------------------------- 席を使わずにログインし直す
+//
+// 公式の `claude auth login` を裏で1本だけ動かす（lib/relogin.js）。席の画面は読まない。
+const RELOGIN = require('./lib/relogin');
+const CLAUDE_BIN = ['/opt/homebrew/bin/claude', path.join(os.homedir(), '.local/bin/claude'), '/usr/local/bin/claude']
+  .find((f) => fs.existsSync(f)) || 'claude';
+const relogin = RELOGIN.createRelogin({
+  bin: CLAUDE_BIN, cwd: os.homedir(), log: (s) => console.log(s),
+  onDone() { authRenewPending = true; authRefreshNow(); },
+});
+process.on('exit', () => relogin.cancel());
+
+// Claude Code が新しくなったら、この道がまだ通るかを先に確かめる（本番は月に1回しか来ない＝
+// 壊れていても当日まで気づけない）。隔離した空の置き場でURLを出させるだけ＝本物の鍵には触れない。
+// だめなときだけ iPhone に知らせる。夜中は鳴らさず、印も残さない＝朝もう一度見る
+const PROBE_FILE = path.join(CONF_DIR, 'relogin-probe.json');
+let probing = false;
+function reloginProbe() {
+  if (probing || process.env.TSUMIKI_USAGE_OFF) return;
+  let stamp = '';
+  try { const real = fs.realpathSync(CLAUDE_BIN); stamp = real + ':' + fs.statSync(real).mtimeMs; } catch (e) { return; }
+  try { if (JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8')).stamp === stamp) return; } catch (e) { /* 初めて */ }
+  let dir;
+  try { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relogin-')); } catch (e) { return; }
+  probing = true;
+  const t = RELOGIN.createRelogin({ bin: CLAUDE_BIN, cwd: dir, env: { CLAUDE_CONFIG_DIR: dir } });
+  t.start();
+  const tick = setInterval(() => {
+    const st = t.view().state;
+    if (st === 'starting') return;
+    clearInterval(tick);
+    t.cancel();
+    setTimeout(() => { probing = false; fs.rm(dir, { recursive: true, force: true }, () => {}); }, 1000);
+    const ok = st === 'url';
+    console.log('relogin 点検 ' + (ok ? 'よし' : 'だめ'));
+    if (!ok && AUTH.quiet()) return;
+    try { fs.writeFileSync(PROBE_FILE, JSON.stringify({ stamp, ok, at: Date.now() }), { mode: 0o600 }); } catch (e) { /* 次も見るだけ */ }
+    if (!ok) ntfySay({ title: 'ログインの準備を直してください', tags: 'wrench', priority: '4',
+      body: 'Claude Code の更新で、ログインし直すが動かなくなりました。いまのログインは使えます。Claude に「ログインを直して」と送ってください' });
+  }, 300);
+}
+setInterval(reloginProbe, 10 * 60 * 1000).unref();
+setTimeout(reloginProbe, 5000).unref();
 
 // ---------------------------------------------------------- MacBook の電池
 //
@@ -3289,6 +3337,20 @@ const server = http.createServer(async (req, res) => {
     //   GET  /api/loginurl … 画面に出たサインインのURLを拾って返す
     // サインインそのものは iPhone のブラウザで本人が行う。出てきたコードを
     // 貼り戻すのは今までどおり /api/send（本文はログに残さない）。
+    if (p === '/api/relogin') {
+      // 席を使わない道（lib/relogin.js）。下の /api/login は予備として残す
+      if (req.method === 'GET') return json(res, 200, relogin.view());
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        if (body.action === 'start') return json(res, 200, relogin.start());
+        if (body.action === 'code') {
+          const r = relogin.submit(String(body.code || '').slice(0, 2000));   // 中身はログに残さない
+          return r.ok ? json(res, 200, relogin.view()) : json(res, 409, { error: r.error });
+        }
+        return json(res, 400, { error: 'bad action' });
+      }
+    }
+
     if (p === '/api/login' && req.method === 'POST') {
       const body = await readBody(req);
       const name = String(body.name || '');

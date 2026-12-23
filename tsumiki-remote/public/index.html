@@ -1051,6 +1051,8 @@
     border:1px solid var(--line);color:var(--fg);font:inherit;font-size:15px;
   }
   .sheetbody button:disabled{opacity:.35}
+  .sheetbody button.renote:disabled{opacity:1}
+  #recode{width:100%;min-height:52px;padding:0 16px;font-size:16px;border-radius:14px;border:1px solid var(--line);background:transparent;color:inherit;box-sizing:border-box;flex:none}
   /* すべらせて終わらせる（2026-11-30 本人が案1を選んだ）。まとめて終わらせるは取り消せないので、
      押すだけの項目をやめ、右端まで引いたときだけ実行する。途中で離す・指が外れる（取り消し）と戻る。
      キーボード（Enter / Space）と VoiceOver のダブルタップでも実行できる（指で押しただけでは実行しない）。
@@ -2682,20 +2684,97 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       function () {}, { disabled: true, icon: 'clock', iconCls: 'dark' });
   }
 
-  function openLoginSheet() {
-    // URLを渡して待っている最中なら、手順を開き直すだけ。もう一度 /login を打つと、
-    // 開いている貼る欄に「/login」がコードとして入ってしまう（反証役）
-    if (loginPoll && loginShown) return loginSteps(loginShown.name, loginShown.u);
-    var name = loginTarget();
+  // ---- ログインし直す（2026-12-23〜・席を使わない）
+  //
+  // サーバーが `claude auth login` を裏で動かし、URLとコードだけをやりとりする（lib/relogin.js）。
+  // 画面が読み込み直されても、帯を押せば同じURLの続きから進む。
+  // 下の startLogin（席に /login を打つ道）は、これが動かないときの予備。
+  var reTimer = null, reKey = '', reView = null, reSending = false;
+  function reStop() { clearInterval(reTimer); reTimer = null; }
+  function reLogin() {
+    reStop();
+    reKey = ''; reView = null; reSending = false;
     openSheet('ログインし直す');
-    loginStep = '';
-    if (!name) {
-      sheetItem('Claude の席がありません', '＋Claude で作ってください',
-        function () { closeSheet(); }, { disabled: true, wrap: true });
+    loginStep = 're';
+    sheetItem('用意しています…', '', function () {}, { disabled: true, icon: 'clock', iconCls: 'dark' });
+    api('/api/relogin', { method: 'POST', body: JSON.stringify({ action: 'start' }) }, 8000)
+      .then(reShow).catch(function (e) { reShow({ state: 'error', note: '送れませんでした: ' + (e.message || e), net: true }); });
+    reTimer = setInterval(function () {
+      if (sheet.hidden || loginStep !== 're') return reStop();   // 閉じた・ほかのシートに替わった
+      if (reView && reView.state === 'error') return;
+      api('/api/relogin', null, 8000).then(reShow).catch(function () { /* 次の巡回で拾う */ });
+    }, 1500);
+  }
+  function reShow(v) {
+    if (sheet.hidden || loginStep !== 're' || !v) return;
+    if (v.state === 'done') { reStop(); return loginDone(); }
+    if (v.state === 'idle') v = { state: 'error', note: '途中で止まりました' };   // Mac 側が再起動した
+    // 変わったときだけ描く。毎回描くと、入れかけのコードが消える
+    var key = [v.id, v.state, v.note].join('|');
+    reView = v;
+    if (v.state === 'starting') {   // すぐ出るので、次の巡回を待たずに見に行く
+      setTimeout(function () {
+        if (!sheet.hidden && loginStep === 're') api('/api/relogin', null, 8000).then(reShow).catch(function () {});
+      }, 300);
       return;
     }
-    sheetItem('「' + name + '」で始める', '',
-      function () { startLogin(name); }, { icon: 'check', iconCls: 'edit' });
+    if (key === reKey) return;
+    reKey = key;
+    openSheet('ログインし直す');
+    loginStep = 're';
+    if (v.state === 'error') {
+      sheetItem('もう一度', v.note || '', reLogin, { icon: 'undo', iconCls: 'edit', wrap: true });
+      if (!v.net && loginTarget()) {
+        sheetItem('席で入り直す', '予備の方法', function () { startLogin(loginTarget()); }, { icon: 'pencil', iconCls: 'dark' });
+      }
+      return;
+    }
+    if (v.state === 'checking') {
+      sheetItem('確かめています…', '', function () {}, { disabled: true, icon: 'clock', iconCls: 'dark' });
+      return;
+    }
+    if (v.note) sheetItem(v.note, '1 からもう一度', function () {}, { disabled: true, icon: 'undo', iconCls: 'stop' }).classList.add('renote');
+    sheetItem('1  サインインを開く', '承認 → コードをコピー → ここに戻る',
+      function () { window.open(v.url, '_blank'); }, { icon: 'check', iconCls: 'edit', wrap: true });
+    sheetItem('2  コードを貼る', '「ペースト」が出たら押す', rePaste, { icon: 'pencil', iconCls: 'edit', wrap: true });
+  }
+  function rePaste() {
+    if (!navigator.clipboard || !navigator.clipboard.readText) return reField('');
+    navigator.clipboard.readText().then(function (t) { reSend(t); })
+      .catch(function () { reField(''); });
+  }
+  // クリップボードが読めない・違う物が入っていたときの欄。貼った瞬間に送る（押すボタンは無い）
+  function reField(say) {
+    if (sheet.hidden || loginStep !== 're') return;
+    var f = document.getElementById('recode');
+    if (!f) {
+      f = document.createElement('input');
+      f.id = 'recode'; f.type = 'text'; f.autocomplete = 'off'; f.spellcheck = false;
+      f.setAttribute('autocapitalize', 'off'); f.setAttribute('autocorrect', 'off');
+      f.setAttribute('aria-label', 'コード');
+      f.placeholder = '長押しでコードを貼る';
+      f.oninput = function () { if (reCode(f.value)) reSend(f.value); };
+      sheetBody.appendChild(f);
+    }
+    f.value = '';
+    if (say) toast(say);
+    f.focus();
+  }
+  function reCode(t) { return /(?:^|\s)[A-Za-z0-9_\-.~]{16,}#[A-Za-z0-9_\-.~]{16,}(?=\s|$)/.test(String(t || '')); }
+  function reSend(t) {
+    if (reSending) return;
+    // 形が違えば Mac に送らない＝合言葉などをコピーしたままでも外に出ない
+    if (!reCode(t)) return reField('コードがコピーされていません');
+    reSending = true;
+    api('/api/relogin', { method: 'POST', body: JSON.stringify({ action: 'code', code: String(t).trim() }) }, 8000)
+      .then(reShow).catch(function (e) { toast(e.message || String(e)); })
+      .then(function () { reSending = false; });
+  }
+
+  function openLoginSheet() {
+    // 予備の道でURLを渡して待っている最中なら、その手順を開き直す（/login を二重に打たない）
+    if (loginPoll && loginShown) return loginSteps(loginShown.name, loginShown.u);
+    reLogin();
   }
 
   function startLogin(name) {
