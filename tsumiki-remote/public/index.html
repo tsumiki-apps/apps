@@ -6933,9 +6933,11 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   // 終わらせる = tmux ごと消す。作業場所の後始末はこれ1つだけ（戻せない）。
   // 「隠すだけ」も持っていた時期があるが、隠れたまま席を占め続けて満席になった
-  function doKill(name) {
+  // born＝押した人が見ていた席の作成時刻。席の名前（work1）は使い回されるので、終了して同じ名前で
+  // 作り直された席を古い画面から消さないよう、サーバーが消す直前に照らし合わせる
+  function doKill(name, born) {
     killing[name] = { had: false };
-    api('/api/kill', { method: 'POST', body: JSON.stringify({ name: name }) })
+    api('/api/kill', { method: 'POST', body: JSON.stringify({ name: name, born: born || 0 }) })
       .then(function (d) {
         var hadDraft = forgetDraft(name, true) || killing[name].had;
         delete killing[name];
@@ -6975,17 +6977,22 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   // 1件ずつの終了。保護している席なら確認してから
   // near＝席のメニューから来たとき。確認も席の隣に出す
-  function killOrConfirm(name, near) {
+  // born＝シートを開いたときの席の作成時刻。渡されたら、同じ席がまだあるときだけ進む
+  function killOrConfirm(name, near, born) {
     var s = null;
     sessions.forEach(function (x) { if (x.name === name) s = x; });
+    if (born && (!s || (s.created && s.created !== born))) {
+      return toast('この席はもうありません。何も終わらせていません', 3600);
+    }
     // 作業中の席は Claude Code を途中で強制停止するので、保護と同じくもう1回聞く
-    if (!s || (!s.keep && s.status !== 'busy')) return doKill(name);
+    var at = born || (s && s.created) || 0;
+    if (!s || (!s.keep && s.status !== 'busy')) return doKill(name, at);
     openSheet(s.keep ? '保護中の席です' : '作業中の席です');
     var head = document.createElement('div');
     head.className = 'sheethead';
     head.textContent = (s.title || s.name) + '（' + s.name + '）';
     sheetBody.appendChild(head);
-    var b = sheetItem('終了', '取り消せません', function () { closeSheet(); doKill(name); },
+    var b = sheetItem('終了', '取り消せません', function () { closeSheet(); doKill(name, at); },
       { icon: 'power', iconCls: 'stop' });
     // 1枚目の「終了」と同じ場所に出ることがある。ダブルクリックの2回目で終わらないよう、0.7秒は押せない（反証役）
     b.disabled = true;
@@ -7047,7 +7054,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         var back = function () { if (c.isConnected) c.replaceWith(killB); };
         var timer = setTimeout(back, 5000);
         c.querySelector('.no').onclick = function () { clearTimeout(timer); back(); };
-        c.querySelector('.yes').onclick = function () { clearTimeout(timer); closeSheet(); killOrConfirm(s.name, true); };
+        c.querySelector('.yes').onclick = function () { clearTimeout(timer); closeSheet(); killOrConfirm(s.name, true, s.created); };
         // 替わった直後の連打で確認なしに終了しないよう、「終了」は0.4秒だけ押せなくする
         var yes = c.querySelector('.yes'); yes.disabled = true;
         setTimeout(function () { yes.disabled = false; }, 400);
@@ -7776,7 +7783,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   // 開いているシートを、その席の札のすぐ右に置く。中身を全部入れてから呼ぶ（高さで下端を決めるため）。
   // 見た目は CSS の #sheet.near＝PC の幅でマウスのときだけ効く。iPhone / iPad では何も変わらない
-  var nearName = '', nearTop = 0, nearIdx = -1;
+  var nearName = '', nearTop = 0, nearIdx = -1, nearBorn = 0;
+  function seatBornOf(name) { var i = seatIdx(name); return i < 0 ? 0 : sessions[i].created || 0; }
   function seatIdx(name) { return sessions.map(function (x) { return x.name; }).indexOf(name); }
   function nearSheet(name) {
     var card = null;
@@ -7784,7 +7792,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     if (!card || sheet.hidden) return;
     sheet.classList.add('near');
     var a = card.getBoundingClientRect(), h = sheet.querySelector('.sheetbox').offsetHeight;
-    nearName = name; nearTop = a.top; nearIdx = seatIdx(name);
+    nearName = name; nearTop = a.top; nearIdx = seatIdx(name); nearBorn = seatBornOf(name);
     sheet.style.setProperty('--nx', Math.round(a.right + 8) + 'px');
     // 下の席でも画面からはみ出さないよう、入りきるところまで上げる
     sheet.style.setProperty('--ny', Math.round(Math.max(8, Math.min(a.top, innerHeight - h - 8))) + 'px');
@@ -7801,12 +7809,21 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === nearName) card = t; });
     var a = card && card.getBoundingClientRect(), n = el.tabs.getBoundingClientRect();
     var seen = a && a.bottom > n.top && a.top < Math.min(n.bottom, innerHeight);
-    if (seen && seatIdx(nearName) === nearIdx) {
+    var born = seatBornOf(nearName);
+    // 同じ名前で作り直された席は別の席
+    if (seen && seatIdx(nearName) === nearIdx && !(born && nearBorn && born !== nearBorn)) {
       if (resized) return nearSheet(nearName);
       if (Math.abs(a.top - nearTop) < 20) return;   // 札の高さが少し変わっただけ
     }
     if (sheet.querySelector('.nameedit')) sheet.classList.remove('near');
-    else closeSheet();
+    else {
+      closeSheet();
+      // 閉じた瞬間のクリックが、下にある本文の選択肢へ抜けないよう、0.4秒だけ受け止める
+      var sh = document.createElement('div');
+      sh.style.cssText = 'position:fixed;inset:0;z-index:31';
+      document.body.appendChild(sh);
+      setTimeout(function () { sh.remove(); }, 400);
+    }
   }
   window.addEventListener('resize', function () { nearCheck(true); });
   el.tabs.addEventListener('scroll', function () { nearCheck(); }, { passive: true });
@@ -7826,6 +7843,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   // 確認を1枚はさむ）、どこが消えるか（席の名前）と危険の合図（⚠️）は文字数を使ってでも残す。
   document.getElementById('menu').onclick = function () {
     openSheet('版 ' + (seenVersion || '?'));
+    // 「この作業場所を終わらせる」は、開いたときに名前を出した席だけを終わらせる。押したときの current を
+    // 使うと、開いているあいだにその席が消えて選択が移ったとき、表示と違う席が終わる（反証役が再現）
+    var seat = current, seatBorn = 0;
+    sessions.forEach(function (x) { if (x.name === seat) seatBorn = x.created || 0; });
     sheetItem('制作物を見る', '', function () { openFiles(); },
       { icon: 'folder', iconCls: 'edit' });
     sheetItem('Mac の画面を消す', '', function () { closeSheet(); doDark(); },
@@ -7842,7 +7863,11 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         sessions.forEach(function (x, k) { if (x.name === current) { n = x.title || x.name; i = k; } });
         return i >= 0 ? (i + 1) + '・' + n : current;
       })() : '',
-      function () { closeSheet(); killOrConfirm(current); },
+      function () {
+        closeSheet();
+        if (seatIdx(seat) < 0) return toast('この席はもうありません。何も終わらせていません', 3600);
+        killOrConfirm(seat, false, seatBorn);
+      },
       { disabled: !current, icon: 'power', iconCls: 'stop' });
     sheetItem('ログインし直す',
       auth && auth.state === 'expired' ? '⚠️ 切れています'

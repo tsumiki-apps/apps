@@ -3942,6 +3942,13 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const name = String(body.name || '');
       if (!NAME_RE.test(name)) return json(res, 400, { error: 'bad name' });
+      // 席の名前は使い回される。押した人が見ていた席（作成時刻）と、いまの席が違えば消さない。
+      // born を送らない古い画面は、これまでどおり名前だけで通す
+      const born = Number(body.born) || 0;
+      if (born) {
+        const now = await seatBorn(name);
+        if (now && now !== born) return json(res, 409, { error: '同じ名前の新しい席に替わっています' });
+      }
       const hard = await stopClaudeHard(name);   // Claude の一覧にチャットを残す
       const r = await closeSeatAfterStop(name, hard);
       if (!r.ok) return json(res, 500, { error: (hard.n ? 'Claude は止まりましたが席は閉じられませんでした: ' : '') + r.err.slice(0, 200) });
