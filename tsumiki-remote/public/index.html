@@ -1466,12 +1466,13 @@
     #out .blk{padding-right:0;margin-right:-12px}
     /* 席のメニューは、押した席のすぐ右に出す（2026-12-23 本人が案2を選んだ）。
        真ん中に出すと、左端の席からマウスを大きく動かすことになる。位置は nearSheet が入れる。
-       後ろは暗くしない。外側を押すと閉じるのは同じ。⋯ から開く紙は今までどおり真ん中 */
+       後ろは暗くしない。外側を押すと閉じるのは同じ。＋ と ⋯ から開く紙も同じ（2026-12-23 本人の依頼） */
     #sheet.near,.sheetghost.near{background:transparent;padding:0}
     #sheet.near .sheetbox,.sheetghost.near .sheetbox{
-      position:absolute;left:var(--nx,24px);top:var(--ny,24px);width:300px;max-height:calc(100dvh - 16px);
+      position:absolute;left:var(--nx,24px);top:var(--ny,24px);width:var(--nw,300px);max-height:calc(100dvh - 16px);
       border-radius:16px;padding:12px;box-shadow:0 12px 40px rgba(0,0,0,.6);transform-origin:0 0;
     }
+    #sheet.near.cam .sheetbox,.sheetghost.near.cam .sheetbox{width:480px}
     footer{padding:4px 0 8px}
     #dest{padding:0 0 4px 4px}
     #dest .memobox{height:30px;border-width:0;border-radius:8px}
@@ -2361,6 +2362,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   var sessions = [];
   var NEAR_ADD = '+';   // ＋ の札の印。席の名前（work1 など）とは重ならない。
                         // 開いた直後に預けた写しから札を描くので、nearSheet の所ではなくここで決めておく
+  var NEAR_MENU = '⋯';  // 左上の ⋯ の印。⋯ のメニューと、そこから先に開く紙に使う
   // Claude の席の呼び名（claude-c9）→ tmux の席（work2）。履歴の中の呼び名を札に置き換えるのに使う（→ seatOfAgent）
   var agents = {}, agentsKey = '';
   var timer = null;
@@ -6980,7 +6982,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   }
 
   // 1件ずつの終了。保護している席なら確認してから
-  // near＝席のメニューから来たとき。確認も席の隣に出す
+  // near＝席のメニューから来たとき（true）は席の隣、⋯ から来たとき（NEAR_MENU）は ⋯ の横に確認も出す
   // born＝シートを開いたときの席の作成時刻。渡されたら、同じ席がまだあるときだけ進む
   function killOrConfirm(name, near, born) {
     var s = null;
@@ -7001,7 +7003,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     // 1枚目の「終了」と同じ場所に出ることがある。ダブルクリックの2回目で終わらないよう、0.7秒は押せない（反証役）
     b.disabled = true;
     setTimeout(function () { b.disabled = false; }, 700);
-    if (near) nearSheet(name);
+    if (near) nearSheet(near === NEAR_MENU ? NEAR_MENU : name);
   }
 
   // 選ばれている札をもう一度タップしたときのメニュー。⋯（右上）まで行かずに、
@@ -7776,6 +7778,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   }
 
   function openSheet(title) {
+    // ⋯ の横に出ている紙の中身が替わるとき（カメラ・Mac の幕・ログインの続きなど）は、同じ場所に出し続ける
+    var stay = !sheet.hidden && sheet.classList.contains('near') && nearName === NEAR_MENU;
     sheet.classList.remove('cam');   // カメラのときだけ広げた枠を戻す
     sheet.classList.remove('near');  // 席の隣に出すのは、開いた側が nearSheet を呼んだときだけ
     dropGhost();                     // 閉じる動きの途中で次のシートが開いたら、抜け殻はすぐ消す
@@ -7783,6 +7787,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     sheetBody.innerHTML = '';
     loginStep = '';   // ほかのシートに替わった＝ログインの巡回はもうここを描かない
     sheet.hidden = false;
+    if (stay) nearSheet(NEAR_MENU);
   }
 
   // 開いているシートを、その席の札のすぐ右に置く。中身を全部入れてから呼ぶ（高さで下端を決めるため）。
@@ -7791,8 +7796,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   function seatBornOf(name) { var i = seatIdx(name); return i < 0 ? 0 : sessions[i].created || 0; }
   function seatIdx(name) { return sessions.map(function (x) { return x.name; }).indexOf(name); }
   function nearSheet(name) {
-    var card = null;
+    var card = name === NEAR_MENU ? document.getElementById('menu') : null;
     el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === name) card = t; });
+    // ⋯ の先には幅290pxの「すべらせて終わらせる」があるので、300px では入らない
+    sheet.style.setProperty('--nw', name === NEAR_MENU ? '340px' : '300px');
     if (!card || sheet.hidden) return;
     sheet.classList.add('near');
     var a = card.getBoundingClientRect(), h = sheet.querySelector('.sheetbox').offsetHeight;
@@ -7809,8 +7816,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     if (sheet.hidden || !sheet.classList.contains('near')) return;
     // PC の塊が効いていない＝隣には出ていない（iPhone / iPad）。今までどおり何もしない
     if (getComputedStyle(sheet.querySelector('.sheetbox')).position !== 'absolute') return;
-    // モデルを選ぶ紙はどの席のものでもない＝札が動いても取り違えない。閉じずにその場に残す
-    if (nearName === NEAR_ADD) { if (resized) nearSheet(NEAR_ADD); return; }
+    // ＋ と ⋯ の紙は席の横に付いた物ではない＝札が動いても取り違えない。閉じずにその場に残す
+    if (nearName === NEAR_ADD || nearName === NEAR_MENU) { if (resized) nearSheet(nearName); return; }
     var card = null;
     el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === nearName) card = t; });
     var a = card && card.getBoundingClientRect(), n = el.tabs.getBoundingClientRect();
@@ -7849,6 +7856,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   // 確認を1枚はさむ）、どこが消えるか（席の名前）と危険の合図（⚠️）は文字数を使ってでも残す。
   document.getElementById('menu').onclick = function () {
     openSheet('版 ' + (seenVersion || '?'));
+    nearSheet(NEAR_MENU);   // ⋯ は画面の一番上＝中身の高さで位置が変わらないので、先に決めてよい
     // 「この作業場所を終わらせる」は、開いたときに名前を出した席だけを終わらせる。押したときの current を
     // 使うと、開いているあいだにその席が消えて選択が移ったとき、表示と違う席が終わる（反証役が再現）
     var seat = current, seatBorn = 0;
@@ -7872,7 +7880,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       function () {
         closeSheet();
         if (seatIdx(seat) < 0) return toast('この席はもうありません。何も終わらせていません', 3600);
-        killOrConfirm(seat, false, seatBorn);
+        killOrConfirm(seat, NEAR_MENU, seatBorn);
       },
       { disabled: !current, icon: 'power', iconCls: 'stop' });
     sheetItem('ログインし直す',
