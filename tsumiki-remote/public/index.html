@@ -2689,33 +2689,41 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   // サーバーが `claude auth login` を裏で動かし、URLとコードだけをやりとりする（lib/relogin.js）。
   // 画面が読み込み直されても、帯を押せば同じURLの続きから進む。
   // 下の startLogin（席に /login を打つ道）は、これが動かないときの予備。
-  var reTimer = null, reKey = '', reView = null, reSending = false;
-  function reStop() { clearInterval(reTimer); reTimer = null; }
-  function reLogin() {
+  var reTimer = null, reKey = '', reView = null, reSending = false, reRun = 0, reFast = null;
+  function reStop() { clearInterval(reTimer); reTimer = null; clearTimeout(reFast); reFast = null; }
+  function reGet() {
+    var run = reRun;
+    api('/api/relogin', null, 8000).then(function (v) { if (run === reRun) reShow(v); })
+      .catch(function () { /* 次の巡回で拾う */ });
+  }
+  function reLogin(again) {
     reStop();
+    var run = ++reRun;
     reKey = ''; reView = null; reSending = false;
     openSheet('ログインし直す');
     loginStep = 're';
     sheetItem('用意しています…', '', function () {}, { disabled: true, icon: 'clock', iconCls: 'dark' });
-    api('/api/relogin', { method: 'POST', body: JSON.stringify({ action: 'start' }) }, 8000)
-      .then(reShow).catch(function (e) { reShow({ state: 'error', note: '送れませんでした: ' + (e.message || e), net: true }); });
+    api('/api/relogin', { method: 'POST', body: JSON.stringify({ action: again === true ? 'restart' : 'start' }) }, 8000)
+      .then(function (v) { if (run === reRun) reShow(v); })
+      .catch(function (e) { if (run === reRun) reShow({ state: 'error', note: '送れませんでした: ' + (e.message || e), net: true }); });
     reTimer = setInterval(function () {
       if (sheet.hidden || loginStep !== 're') return reStop();   // 閉じた・ほかのシートに替わった
-      if (reView && reView.state === 'error') return;
-      api('/api/relogin', null, 8000).then(reShow).catch(function () { /* 次の巡回で拾う */ });
+      // 始めた返事が来るまで見に行かない＝前回の「通った」を今回の物と取り違えない
+      if (!reView || reView.state === 'error') return;
+      reGet();
     }, 1500);
   }
   function reShow(v) {
     if (sheet.hidden || loginStep !== 're' || !v) return;
+    if (reView && v.rev && reView.rev && v.rev < reView.rev) return;   // 後から届いた古い返事
     if (v.state === 'done') { reStop(); return loginDone(); }
-    if (v.state === 'idle') v = { state: 'error', note: '途中で止まりました' };   // Mac 側が再起動した
+    if (v.state === 'idle') v = { state: 'error', note: '途中で止まりました', rev: v.rev };   // Mac 側が再起動した
     // 変わったときだけ描く。毎回描くと、入れかけのコードが消える
     var key = [v.id, v.state, v.note].join('|');
     reView = v;
     if (v.state === 'starting') {   // すぐ出るので、次の巡回を待たずに見に行く
-      setTimeout(function () {
-        if (!sheet.hidden && loginStep === 're') api('/api/relogin', null, 8000).then(reShow).catch(function () {});
-      }, 300);
+      clearTimeout(reFast);
+      reFast = setTimeout(function () { if (!sheet.hidden && loginStep === 're') reGet(); }, 300);
       return;
     }
     if (key === reKey) return;
@@ -2723,7 +2731,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     openSheet('ログインし直す');
     loginStep = 're';
     if (v.state === 'error') {
-      sheetItem('もう一度', v.note || '', reLogin, { icon: 'undo', iconCls: 'edit', wrap: true });
+      sheetItem('もう一度', v.note || '', function () { reLogin(true); }, { icon: 'undo', iconCls: 'edit', wrap: true });
       if (!v.net && loginTarget()) {
         sheetItem('席で入り直す', '予備の方法', function () { startLogin(loginTarget()); }, { icon: 'pencil', iconCls: 'dark' });
       }
@@ -2737,6 +2745,16 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     sheetItem('1  サインインを開く', '承認 → コードをコピー → ここに戻る',
       function () { window.open(v.url, '_blank'); }, { icon: 'check', iconCls: 'edit', wrap: true });
     sheetItem('2  コードを貼る', '「ペースト」が出たら押す', rePaste, { icon: 'pencil', iconCls: 'edit', wrap: true });
+    sheetItem('うまくいかないとき', '', reHelp, { icon: 'undo', iconCls: 'dark' });
+  }
+  // URLは出ているのに進めないときの抜け道（ページが開かない・何度貼っても通らない）
+  function reHelp() {
+    reStop(); reRun++;
+    openSheet('うまくいかないとき');
+    sheetItem('はじめからやり直す', '新しいサインインを用意します', function () { reLogin(true); }, { icon: 'undo', iconCls: 'edit', wrap: true });
+    if (loginTarget()) {
+      sheetItem('席で入り直す', '予備の方法', function () { startLogin(loginTarget()); }, { icon: 'pencil', iconCls: 'dark' });
+    }
   }
   function rePaste() {
     if (!navigator.clipboard || !navigator.clipboard.readText) return reField('');
@@ -2753,7 +2771,13 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       f.setAttribute('autocapitalize', 'off'); f.setAttribute('autocorrect', 'off');
       f.setAttribute('aria-label', 'コード');
       f.placeholder = '長押しでコードを貼る';
-      f.oninput = function () { if (reCode(f.value)) reSend(f.value); };
+      // 形が合えばすぐ送る。違う物が入ったら、残さず消して言う（残ると次に貼った物とくっつく）
+      var late = null;
+      f.oninput = function () {
+        clearTimeout(late);
+        if (reCode(f.value)) return reSend(f.value);
+        if (f.value.trim()) late = setTimeout(function () { if (f.isConnected && !reCode(f.value)) reField('コードではないようです'); }, 900);
+      };
       sheetBody.appendChild(f);
     }
     f.value = '';
@@ -2767,7 +2791,11 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     if (!reCode(t)) return reField('コードがコピーされていません');
     reSending = true;
     api('/api/relogin', { method: 'POST', body: JSON.stringify({ action: 'code', code: String(t).trim() }) }, 8000)
-      .then(reShow).catch(function (e) { toast(e.message || String(e)); })
+      .then(reShow).catch(function (e) {
+        var f = document.getElementById('recode');
+        if (f) f.value = '';
+        toast('もう一度貼ってください: ' + (e.message || e));
+      })
       .then(function () { reSending = false; });
   }
 
@@ -2864,7 +2892,9 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     paint();
     // 期限はサーバーが読み直している最中。少し待ってから帯とシートを描き直す
     setTimeout(function () {
-      refreshState().then(paint, paint);
+      // そのあいだに開き直していたら触らない（新しい手順を前回の「できた」で上書きしない）
+      function late() { if (loginStep === 'done') paint(); }
+      refreshState().then(late, late);
     }, 2500);
   }
 

@@ -624,21 +624,24 @@ function authNotify(state, deadline) {
   if (state === 'ok' && !(prev === 'expired' || prev === 'soon')) return;
   const say = AUTH.notifyText(state, deadline);
   if (!say) return;
-  if (!ntfySay(say)) return;
   const when = AUTH.whenText(deadline);
-  console.log(`auth ${state}${when ? '（' + when + '）' : ''} → iPhone に知らせた`);
+  ntfySay(say, (sent) => {
+    if (sent) { console.log(`auth ${state}${when ? '（' + when + '）' : ''} → iPhone に知らせた`); return; }
+    // 届かなかった（Mac がオフライン等）。印を戻す＝次に期限を読んだとき、もう一度知らせる
+    if (authNotified === state) { authNotified = prev; authSave(); }
+  });
 }
-function ntfySay(say) {
+// done(true)＝ntfy が受け取った（宛先を決めていないときも、やり直しても同じなので true）
+function ntfySay(say, done) {
   let topic = '';
   try { topic = fs.readFileSync(path.join(CONF_DIR, 'ntfy-topic'), 'utf8').trim(); }
-  catch (e) { return false; }
-  if (!topic) return false;
+  catch (e) { return done(true); }
+  if (!topic) return done(true);
   // ⚠️ 日本語の見出しは curl 経由で送る（hooks/ntfy-notify.sh と同じ道）。
   //    node の fetch はヘッダに非ASCIIを載せると弾く
-  execFile('/usr/bin/curl', ['-s', '-m', '5',
+  execFile('/usr/bin/curl', ['-sf', '-m', '5',
     '-H', 'Title: ' + say.title, '-H', 'Tags: ' + say.tags, '-H', 'Priority: ' + say.priority,
-    '-d', say.body, 'https://ntfy.sh/' + topic], { timeout: 8000 }, () => {});
-  return true;
+    '-d', say.body, 'https://ntfy.sh/' + topic], { timeout: 8000 }, (e) => done(!e));
 }
 
 // 入り直した印。画面の緑の帯に使う（帯が黙って消えるだけだと、通ったのか分からない
@@ -705,41 +708,68 @@ authSnapshot();   // 起動した直後にも1回（再起動をまたいで黙�
 //
 // 公式の `claude auth login` を裏で1本だけ動かす（lib/relogin.js）。席の画面は読まない。
 const RELOGIN = require('./lib/relogin');
-const CLAUDE_BIN = ['/opt/homebrew/bin/claude', path.join(os.homedir(), '.local/bin/claude'), '/usr/local/bin/claude']
-  .find((f) => fs.existsSync(f)) || 'claude';
+// 毎回探す＝入れ方が変わって置き場が動いても追いつく。無ければ ''
+function claudeBin() {
+  return ['/opt/homebrew/bin/claude', path.join(os.homedir(), '.local/bin/claude'), '/usr/local/bin/claude']
+    .find((f) => fs.existsSync(f)) || '';
+}
+let reloginFrom = 0;   // コードを送る前の期限
 const relogin = RELOGIN.createRelogin({
-  bin: CLAUDE_BIN, cwd: os.homedir(), log: (s) => console.log(s),
+  bin: () => claudeBin() || 'claude', cwd: os.homedir(), log: (s) => console.log(s),
+  // 鍵が新しくなった＝期限が、送る前より先へ延びている
+  async saved() {
+    const v = AUTH.stateOf(await keychainRead());
+    return v.state === 'ok' && v.deadline > Math.max(reloginFrom, Date.now()) + 60 * 1000;
+  },
   onDone() { authRenewPending = true; authRefreshNow(); },
 });
 process.on('exit', () => relogin.cancel());
 
 // Claude Code が新しくなったら、この道がまだ通るかを先に確かめる（本番は月に1回しか来ない＝
-// 壊れていても当日まで気づけない）。隔離した空の置き場でURLを出させるだけ＝本物の鍵には触れない。
-// だめなときだけ iPhone に知らせる。夜中は鳴らさず、印も残さない＝朝もう一度見る
+// 壊れていても当日まで気づけない）。隔離した空の置き場でURLを出させ、架空のコードを1回送って
+// 「断られて次のURLが出る」まで見る＝本物の鍵には触れない。
+// ・2回続けてだめ（10分あき）なら知らせる＝更新の途中や一瞬の不調では鳴らさない
+// ・知らせが実際に届いてから印を書く。夜中は鳴らさず朝もう一度
+// ・だめだった版は、サーバーが起き直すたびに見直す（こちらを直したら印が「よし」に戻る）
 const PROBE_FILE = path.join(CONF_DIR, 'relogin-probe.json');
-let probing = false;
+const PROBE_CODE = 'probe' + 'x'.repeat(30) + '#' + 'x'.repeat(30);
+let probing = false, probeBad = 0, probeSeen = '';
 function reloginProbe() {
   if (probing || process.env.TSUMIKI_USAGE_OFF) return;
-  let stamp = '';
-  try { const real = fs.realpathSync(CLAUDE_BIN); stamp = real + ':' + fs.statSync(real).mtimeMs; } catch (e) { return; }
-  try { if (JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8')).stamp === stamp) return; } catch (e) { /* 初めて */ }
-  let dir;
-  try { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relogin-')); } catch (e) { return; }
+  const bin = claudeBin();
+  let stamp = 'なし';
+  try { const real = fs.realpathSync(bin); stamp = real + ':' + fs.statSync(real).mtimeMs; } catch (e) { /* 無い */ }
+  let rec = {};
+  try { rec = JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8')) || {}; } catch (e) { /* 初めて */ }
+  if (rec.stamp === stamp && (rec.ok || probeSeen === stamp)) return;
   probing = true;
-  const t = RELOGIN.createRelogin({ bin: CLAUDE_BIN, cwd: dir, env: { CLAUDE_CONFIG_DIR: dir } });
+  const save = (ok) => {
+    probeSeen = stamp;
+    try { fs.writeFileSync(PROBE_FILE, JSON.stringify({ stamp, ok, at: Date.now() }), { mode: 0o600 }); } catch (e) { /* 次も見るだけ */ }
+  };
+  const end = (ok) => {
+    console.log('relogin 点検 ' + (ok ? 'よし' : 'だめ'));
+    if (ok) { probeBad = 0; save(true); probing = false; return; }
+    if (rec.stamp === stamp) { save(false); probing = false; return; }   // この版はもう知らせてある
+    if (++probeBad < 2 || AUTH.quiet()) { probing = false; return; }
+    ntfySay({ title: 'ログインの準備を直してください', tags: 'wrench', priority: 'high',
+      body: 'Claude Code の更新で「ログインし直す」が動かなくなりました。Claude に「ログインを直して」と送ってください' },
+    (sent) => { if (sent) { save(false); probeBad = 0; } probing = false; });
+  };
+  if (!bin) return end(false);
+  let dir;
+  try { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relogin-')); } catch (e) { probing = false; return; }
+  const t = RELOGIN.createRelogin({ bin, cwd: dir, env: { CLAUDE_CONFIG_DIR: dir } });
   t.start();
+  let first = 0;
   const tick = setInterval(() => {
-    const st = t.view().state;
-    if (st === 'starting') return;
+    const v = t.view();
+    if (v.state === 'url' && !first) { first = v.id; t.submit(PROBE_CODE); return; }
+    const ok = v.state === 'url' && v.id !== first;
+    if (!ok && v.state !== 'error') return;   // どの段にも時間切れがあるので、必ずどちらかで終わる
     clearInterval(tick);
     t.cancel();
-    setTimeout(() => { probing = false; fs.rm(dir, { recursive: true, force: true }, () => {}); }, 1000);
-    const ok = st === 'url';
-    console.log('relogin 点検 ' + (ok ? 'よし' : 'だめ'));
-    if (!ok && AUTH.quiet()) return;
-    try { fs.writeFileSync(PROBE_FILE, JSON.stringify({ stamp, ok, at: Date.now() }), { mode: 0o600 }); } catch (e) { /* 次も見るだけ */ }
-    if (!ok) ntfySay({ title: 'ログインの準備を直してください', tags: 'wrench', priority: '4',
-      body: 'Claude Code の更新で、ログインし直すが動かなくなりました。いまのログインは使えます。Claude に「ログインを直して」と送ってください' });
+    setTimeout(() => { fs.rm(dir, { recursive: true, force: true }, () => {}); end(ok); }, 1000);
   }, 300);
 }
 setInterval(reloginProbe, 10 * 60 * 1000).unref();
@@ -3343,7 +3373,9 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const body = await readBody(req);
         if (body.action === 'start') return json(res, 200, relogin.start());
+        if (body.action === 'restart') return json(res, 200, relogin.restart());
         if (body.action === 'code') {
+          if (relogin.view().state === 'url') reloginFrom = (authCache.value && authCache.value.deadline) || 0;
           const r = relogin.submit(String(body.code || '').slice(0, 2000));   // 中身はログに残さない
           return r.ok ? json(res, 200, relogin.view()) : json(res, 409, { error: r.error });
         }

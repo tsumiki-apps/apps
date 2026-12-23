@@ -3,7 +3,7 @@
 // ログインし直す道（lib/relogin.js）の通し確認。
 //   node bin/relogin_check.js          架空の claude で全部の場面（本物に触らない）
 //   node bin/relogin_check.js --real   本物の claude を隔離した置き場で動かし、URLが拾えるかと
-//                                      間違ったコードのあと新しいURLが出るかまで見る
+//                                      間違ったコードのあと新しいURLが出るか、生きている鍵が残るかまで見る
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const { createRelogin, findUrl, findCode } = require('../lib/relogin');
 let ng = 0;
@@ -48,6 +48,20 @@ async function pretend() {
     (async () => { const r = fake({ FAKE: 'hang' }, { codeMs: 400 }); r.start();
       await until(r, (x) => x.state === 'url'); r.submit(GOOD);
       check('返事が無ければ error', (await until(r, (x) => x.state === 'error')).state, 'error'); })(),
+    (async () => { const r = fake({ FAKE: 'hang' }, { codeMs: 400, saved: async () => true }); r.start();
+      await until(r, (x) => x.state === 'url'); r.submit(GOOD);
+      check('返事が無くても、鍵が新しければ done', (await until(r, (x) => x.state === 'done' || x.state === 'error')).state, 'done'); })(),
+    (async () => { let done = 0; const r = fake({}, { saved: async () => true, onDone: () => done++ }); r.start();
+      await until(r, (x) => x.state === 'url'); r.submit(BAD);
+      await until(r, (x) => x.state === 'done');
+      check('終了番号が失敗でも、鍵が新しければ done', r.view().state + done, 'done1'); })(),
+    (async () => { const r = fake({}); r.start(); const v = await until(r, (x) => x.state === 'url');
+      const x = r.restart(); check('はじめから：古いURLはすぐ下げる', x.url, null);
+      const w = await until(r, (y) => y.state === 'url');
+      check('はじめから：別のURL・rev は増える', w.url !== v.url && w.rev > v.rev, true); r.cancel(); })(),
+    (async () => { const r = fake({}, { holdMs: 700 }); r.start(); const v = await until(r, (x) => x.state === 'url');
+      await new Promise((z) => setTimeout(z, 450)); r.start(); await new Promise((z) => setTimeout(z, 450));
+      check('開き直すと持ち時間を数え直す', r.view().url, v.url); r.cancel(); })(),
     (async () => { const r = fake({}, { holdMs: 400 }); r.start();
       check('放っておいたら片付ける', (await until(r, (x) => x.state === 'error')).state, 'error'); })(),
     (async () => { const r = createRelogin({ bin: '/nai/claude' }); r.start();
@@ -64,7 +78,24 @@ async function real() {
     check('本物：間違ったコード → 新しいURL', w.state === 'url' && w.url !== v.url, true); }
   r.cancel(); fs.rmSync(dir, { recursive: true, force: true });
 }
+// 生きているログインが、URL待ちと間違いコードのあとも残るか（隔離した置き場の**ダミーの鍵**で見る）
+async function keep() {
+  const { execFileSync } = require('child_process');
+  const sec = (...x) => { try { return execFileSync('/usr/bin/security', x, { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { return ''; } };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relogin-'));
+  const svc = 'Claude Code-credentials-' + require('crypto').createHash('sha256').update(dir).digest('hex').slice(0, 8);
+  const t = Date.now();
+  sec('add-generic-password', '-a', process.env.USER, '-s', svc, '-w', JSON.stringify({ claudeAiOauth: {
+    accessToken: 'dummy-a', refreshToken: 'dummy-r', expiresAt: t + 5 * 3600e3, refreshTokenExpiresAt: t + 20 * 3600e3,
+    scopes: ['user:inference', 'user:profile'], subscriptionType: 'pro' } }));
+  const r = createRelogin({ bin: process.env.CLAUDE_BIN || '/opt/homebrew/bin/claude', env: { CLAUDE_CONFIG_DIR: dir } });
+  try {
+    r.start(); await new Promise((z) => setTimeout(z, 12000)); r.submit(BAD); await new Promise((z) => setTimeout(z, 8000));
+    let o = {}; try { o = JSON.parse(sec('find-generic-password', '-s', svc, '-w')).claudeAiOauth; } catch (e) { /* 無い */ }
+    check('本物：生きている鍵は失敗しても残る', o.accessToken + '/' + o.refreshToken, 'dummy-a/dummy-r');
+  } finally { r.cancel(); sec('delete-generic-password', '-s', svc); fs.rmSync(dir, { recursive: true, force: true }); }
+}
 (async () => {
-  await (process.argv.includes('--real') ? real() : pretend());
+  await (process.argv.includes('--real') ? Promise.all([real(), keep()]) : pretend());
   console.log(ng ? `\n✗ ${ng}件` : '\n✓ 全部そろっています'); process.exit(ng ? 1 : 0);
 })();

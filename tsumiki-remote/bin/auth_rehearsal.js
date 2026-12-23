@@ -173,6 +173,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return json(res, 200, relogin.view());
     const b = await readBody(req);
     if (b.action === 'start') return json(res, 200, relogin.start());
+    if (b.action === 'restart') return json(res, 200, relogin.restart());
     const r = relogin.submit(b.code);
     return r.ok ? json(res, 200, relogin.view()) : json(res, 409, { error: r.error });
   }

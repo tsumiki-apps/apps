@@ -9,7 +9,8 @@
 //   ふつうの文字だけで話し、URLは1行・成否は終了コードで分かるので、そちらに乗せる。
 //
 // ⚠️ コードは画面にもログにも出さない。子プロセスの標準入力に1回渡すだけ。
-// ⚠️ 失敗しても今のログインは残る（隔離した置き場のダミーの鍵で実測・2.1.356）。
+// ⚠️ 失敗しても、生きているログインは残る（隔離した置き場のダミーの鍵で実測・2.1.356）。
+//    通行証が切れていて更新も断られる鍵は、claude 自身が空に片付ける＝もう使えない鍵なので失う物は無い。
 //
 
 const { spawn } = require('child_process');
@@ -38,13 +39,32 @@ function findCode(text) {
 
 function createRelogin(opt) {
   const o = Object.assign({ args: ['auth', 'login', '--claudeai'], urlMs: 20e3, codeMs: 60e3, holdMs: 30 * 60e3,
-    onDone() {}, log() {} }, opt);
+    onDone() {}, log() {},
+    saved: async () => false }, opt);   // 送ったあと、鍵が実際に新しくなったか（成否が読めないときの確かめ）
   let cur = null;     // いま動いている1本
   let seq = 0;
   // state: idle / starting / url / checking / done / error
-  let view = { id: 0, state: 'idle', url: null, note: '' };
+  // rev は増える一方（Mac 側が再起動しても戻らないよう時刻から始める）。画面は古い rev の返事を捨てる
+  let view = { id: 0, rev: Date.now(), state: 'idle', url: null, note: '' };
 
-  function set(p) { view = Object.assign({}, view, p); }
+  function set(p) { view = Object.assign({}, view, p, { rev: Math.max(Date.now(), view.rev + 1) }); }
+  function hold(run) {
+    clearTimeout(run.timer);
+    run.timer = setTimeout(() => fail(run, '時間が経ちました'), o.holdMs);
+  }
+  function finish() {
+    set({ state: 'done', url: null, note: '' });
+    o.log('relogin 通った');
+    o.onDone();
+  }
+  // コードを送ったあとにうまくいかなかった。先に「実は通っていないか」を見てから言う
+  async function sentFail(run, next) {
+    stop(run);
+    let ok = false;
+    try { ok = await o.saved(); } catch (e) { /* 分からなければ通っていない扱い */ }
+    if (cur || view.id !== run.id || view.state !== 'checking') return;   // 待つあいだにやり直した
+    if (ok) finish(); else next();
+  }
   function stop(run) {
     clearTimeout(run.timer);
     run.over = true;
@@ -58,14 +78,16 @@ function createRelogin(opt) {
   }
 
   function launch(note) {
-    const run = { over: false, out: '', timer: null, sent: false, child: null };
-    set({ id: ++seq, state: 'starting', url: null, note: note || '' });
+    const run = { id: 0, over: false, out: '', err: '', timer: null, sent: false, child: null };
+    run.id = ++seq;
+    set({ id: run.id, state: 'starting', url: null, note: note || '' });
     // 親（席やこの会話）の印を引き継ぐと別の認証の道に入るので落とす
     const env = Object.assign({}, process.env, o.env, { BROWSER: '/usr/bin/true' });   // Mac のブラウザは開かない
     for (const k of Object.keys(env)) {
       if (/^(CLAUDECODE|CLAUDE_CODE_|ANTHROPIC_)/.test(k)) delete env[k];
     }
-    try { run.child = spawn(o.bin, o.args, { env, cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'] }); }
+    const bin = typeof o.bin === 'function' ? o.bin() : o.bin;
+    try { run.child = spawn(bin, o.args, { env, cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'] }); }
     catch (e) { set({ state: 'error', note: 'claude を動かせません' }); return; }
     cur = run;
     run.timer = setTimeout(() => fail(run, 'URLが出ませんでした'), o.urlMs);
@@ -75,29 +97,28 @@ function createRelogin(opt) {
       if (view.state !== 'starting') return;
       const url = findUrl(run.out);
       if (!url) return;
-      clearTimeout(run.timer);
-      run.timer = setTimeout(() => fail(run, '時間が経ちました'), o.holdMs);
+      hold(run);
       set({ state: 'url', url });
       o.log('relogin URLを用意した');
     };
     run.child.stdout.setEncoding('utf8').on('data', eat);
-    run.child.stderr.setEncoding('utf8').on('data', eat);
+    run.child.stderr.setEncoding('utf8').on('data', (d) => { run.err = (run.err + d).slice(-2000); eat(d); });
     run.child.stdin.on('error', () => {});   // 先に終わっていても落ちない
     run.child.on('error', () => { if (!run.over) fail(run, 'claude を動かせません'); });
     run.child.on('close', (code) => {
       if (run.over) return;
       if (code === 0) {
         stop(run);
-        set({ state: 'done', url: null, note: '' });
-        o.log('relogin 通った');
-        o.onDone();
+        finish();
         return;
       }
       if (run.sent) {
         // コードが通らなかった。コードは1回きりなので、新しいURLをすぐ用意して続けられるようにする
-        stop(run);
-        o.log('relogin コードが通らなかった（終了 ' + code + '）→ 新しいURLを用意');
-        launch('コードが通りませんでした');
+        const why = /code/i.test(run.err) ? 'コードが通りませんでした' : 'ログインできませんでした';
+        sentFail(run, () => {
+          o.log('relogin ' + why + '（終了 ' + code + '）→ 新しいURLを用意');
+          launch(why);
+        });
         return;
       }
       fail(run, 'ログインを始められませんでした');
@@ -106,7 +127,9 @@ function createRelogin(opt) {
 
   return {
     // 途中なら同じものを返す＝アプリが読み込み直されても、同じURLの続きから進める
-    start() { if (!cur) launch(''); return view; },
+    // 続きから開くたびに30分を数え直す（戻った直後に切れない）
+    start() { if (!cur && view.state !== 'checking') launch(''); else if (view.state === 'url') hold(cur); return view; },
+    restart() { if (cur) stop(cur); launch(''); return view; },
     submit(text) {
       if (view.state === 'checking') return { ok: true };           // 二度押し
       if (!cur || view.state !== 'url') return { ok: false, error: '1 からやり直してください' };
@@ -115,7 +138,11 @@ function createRelogin(opt) {
       const run = cur;
       run.sent = true;
       clearTimeout(run.timer);
-      run.timer = setTimeout(() => fail(run, '返事がありません。電波を確かめてください'), o.codeMs);
+      run.err = '';
+      run.timer = setTimeout(() => sentFail(run, () => {
+        set({ state: 'error', url: null, note: '返事がありませんでした' });
+        o.log('relogin 返事がなかった');
+      }), o.codeMs);
       set({ state: 'checking', note: '' });
       run.child.stdin.write(code + '\n');
       return { ok: true };
