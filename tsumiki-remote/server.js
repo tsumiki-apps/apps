@@ -3972,6 +3972,8 @@ const server = http.createServer(async (req, res) => {
         .map(String).filter((n) => NAME_RE.test(n));
       if (!names.length) return json(res, 400, { error: 'bad names' });
 
+      // 確認の紙に出ていた席の作成時刻（/api/kill の born と同じ考え）。送らない古い画面は名前だけで通す
+      const borns = body.borns && typeof body.borns === 'object' ? body.borns : {};
       const killed = [];
       const skipped = [];
       let warned = 0;
@@ -3986,6 +3988,11 @@ const server = http.createServer(async (req, res) => {
         const st = judge(name, text).status;
         if (st === 'busy') { skipped.push({ name, why: '作業中' }); continue; }
         if (st === 'paused') { skipped.push({ name, why: '中断' }); continue; }
+        const born = Number(borns[name]) || 0;
+        if (born) {
+          const now = await seatBorn(name);
+          if (now && now !== born) { skipped.push({ name, why: '新しい席' }); continue; }
+        }
         const hard = await stopClaudeHard(name);   // Claude の一覧にチャットを残す
         const r = await closeSeatAfterStop(name, hard);
         if (r.ok) {

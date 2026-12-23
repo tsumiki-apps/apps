@@ -7246,7 +7246,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     sheetItem('やめる', '何もしません', function () { closeSheet(); });
     killSwipe('すべらせて ' + list.length + ' 件を終わらせる', function () {
       closeSheet();
-      doKillMany(list.map(function (s) { return s.name; }));
+      // 確認に出した席の作成時刻も渡す＝同じ名前で作り直された席は残す
+      var borns = {};
+      list.forEach(function (s) { if (s.created) borns[s.name] = s.created; });
+      doKillMany(list.map(function (s) { return s.name; }), borns);
     });
   }
 
@@ -7305,9 +7308,9 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     return w;
   }
 
-  function doKillMany(names) {
+  function doKillMany(names, borns) {
     names.forEach(function (n) { killing[n] = { had: false }; });
-    api('/api/killmany', { method: 'POST', body: JSON.stringify({ names: names }) })
+    api('/api/killmany', { method: 'POST', body: JSON.stringify({ names: names, borns: borns || {} }) })
       .then(function (d) {
         var msg = d.killed.length + ' 件を終わらせました';
         if (d.skipped.length) msg += '（' + d.skipped.length + ' 件は残しました）';
@@ -7661,8 +7664,12 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     setTimeout(end, 400);   // animationend が来ないときの保険
   }
   function closeSheet() { ghostSheet(); sheet.hidden = true; sheetBody.innerHTML = ''; loginStep = ''; }
-  document.getElementById('sheetcancel').onclick = closeSheet;
-  sheet.onclick = function (e) { if (e.target === sheet) closeSheet(); };
+  // 中身が次の紙に替わった直後0.4秒は、閉じる押しを受けない。項目のダブルクリックの2回目が、
+  // 同じ場所に来た「閉じる」に当たって、開いた紙がすぐ消えるのを防ぐ（反証役が再現）
+  var sheetSwapAt = -1000;
+  function tapClose() { if (performance.now() - sheetSwapAt >= 400) closeSheet(); }
+  document.getElementById('sheetcancel').onclick = tapClose;
+  sheet.onclick = function (e) { if (e.target === sheet) tapClose(); };
 
   // シートの項目に置く絵。制作物の一覧（FIC）と同じ描き方にそろえる＝
   // 24の枠・線は currentColor の 1.7・角は丸。色は CSS の .sic.◯◯ で付ける。
@@ -7779,9 +7786,10 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   function openSheet(title) {
     // ⋯ の横に出ている紙の中身が替わるとき（カメラ・Mac の幕・ログインの続きなど）は、同じ場所に出し続ける
+    if (!sheet.hidden) sheetSwapAt = performance.now();
     var stay = !sheet.hidden && sheet.classList.contains('near') && nearName === NEAR_MENU;
     sheet.classList.remove('cam');   // カメラのときだけ広げた枠を戻す
-    sheet.classList.remove('near');  // 席の隣に出すのは、開いた側が nearSheet を呼んだときだけ
+    sheet.classList.remove('near');  // 横に出すのは、開いた側が nearSheet を呼んだときと、下の stay のときだけ
     dropGhost();                     // 閉じる動きの途中で次のシートが開いたら、抜け殻はすぐ消す
     sheetTitle.textContent = title;
     sheetBody.innerHTML = '';
