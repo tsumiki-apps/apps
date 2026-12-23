@@ -1437,17 +1437,24 @@
   @font-face{font-family:"Tsumiki Half";src:local("Menlo-Bold"),local("Menlo Bold");size-adjust:83.06%;font-weight:700}
   @media (min-width:900px) and (min-height:600px) and (hover:hover) and (pointer:fine){
     body{
-      grid-template-columns:clamp(212px,17vw,260px) minmax(0,1fr);
+      grid-template-columns:clamp(232px,17vw,260px) minmax(0,1fr);
       grid-template-rows:auto auto minmax(0,1fr) auto;
       grid-template-areas:"nav auth" "nav stale" "nav main" "nav foot";
       column-gap:8px;padding:8px 8px 0;
     }
     /* ヘッダーは席の列の頭に重ねて置く。行に割り当てると、その高さが帯（auth・stale）の行へ
        漏れて、本文の上に28pxの空きが残る（実測）。全行にまたがらせれば漏れない */
-    header{grid-area:1/1/-1/2;align-self:start;height:42px;padding:0 0 8px 4px;gap:2px}
+    header{grid-area:1/1/-1/2;align-self:start;height:42px;padding:0 0 8px 4px;gap:2px;container:head/inline-size}
+    header .title{flex:0 0 auto;margin-right:auto}
     header .logo{height:26px}
     header .conn .txt{display:none}
-    #menu,#reload,#usage,#batt{min-width:34px;min-height:34px;padding:0 6px}
+    #menu,#reload,#lockbtn{width:34px;min-width:34px;min-height:34px;padding:0;flex:none}
+    #usage,#batt{min-width:34px;min-height:34px;padding:0 2px;flex:none}
+    /* 列が細いときは残量・電池の数字を引っ込める（色は残る。押せば数字が出る）。
+       出したままだと ⋯ が本文の下へはみ出して押せなくなる（反証役） */
+    @container head (max-width:240px){ #usage .num,#batt .num{display:none} }
+    /* 幕の鍵が出ているあいだは、どの幅でも数字まで入らない */
+    header:has(#lockbtn:not([hidden])) .num{display:none}
     nav{margin-top:42px;padding:0 0 8px;gap:6px}
     .tab{padding:8px 10px}
     .tab.add{min-height:40px}
@@ -3217,6 +3224,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     tabsSig = sig;
     if (!keep) renderTabButtons();
     renderTabsRest(!keep);
+    nearCheck();
   }
 
   // hold 中（中断）の席の札は右端へ寄せる（2026-11-30 本人の依頼・案1）。
@@ -6977,8 +6985,11 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     head.className = 'sheethead';
     head.textContent = (s.title || s.name) + '（' + s.name + '）';
     sheetBody.appendChild(head);
-    sheetItem('終了', '取り消せません', function () { closeSheet(); doKill(name); },
+    var b = sheetItem('終了', '取り消せません', function () { closeSheet(); doKill(name); },
       { icon: 'power', iconCls: 'stop' });
+    // 1枚目の「終了」と同じ場所に出ることがある。ダブルクリックの2回目で終わらないよう、0.7秒は押せない（反証役）
+    b.disabled = true;
+    setTimeout(function () { b.disabled = false; }, 700);
     if (near) nearSheet(name);
   }
 
@@ -7765,21 +7776,40 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   // 開いているシートを、その席の札のすぐ右に置く。中身を全部入れてから呼ぶ（高さで下端を決めるため）。
   // 見た目は CSS の #sheet.near＝PC の幅でマウスのときだけ効く。iPhone / iPad では何も変わらない
-  var nearName = '';
+  var nearName = '', nearTop = 0, nearIdx = -1;
+  function seatIdx(name) { return sessions.map(function (x) { return x.name; }).indexOf(name); }
   function nearSheet(name) {
     var card = null;
     el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === name) card = t; });
     if (!card || sheet.hidden) return;
-    nearName = name;
     sheet.classList.add('near');
     var a = card.getBoundingClientRect(), h = sheet.querySelector('.sheetbox').offsetHeight;
+    nearName = name; nearTop = a.top; nearIdx = seatIdx(name);
     sheet.style.setProperty('--nx', Math.round(a.right + 8) + 'px');
     // 下の席でも画面からはみ出さないよう、入りきるところまで上げる
     sheet.style.setProperty('--ny', Math.round(Math.max(8, Math.min(a.top, innerHeight - h - 8))) + 'px');
   }
-  window.addEventListener('resize', function () {
-    if (!sheet.hidden && sheet.classList.contains('near')) nearSheet(nearName);
-  });
+  // 隣に出しているあいだに札が動いた・消えた（ほかの席が終わった・hold で並びが変わった・列を送った）ら閉じる。
+  // 置いたままだと別の席の真横に残り、見た目と違う席を終了してしまう（反証役が再現）。
+  // 追いかけて動かさない＝カーソルの下でボタンがずれて、押し間違いになる。
+  // 名前を書いている途中だけは、打った字を捨てないよう閉じずに真ん中へ移す
+  function nearCheck(resized) {
+    if (sheet.hidden || !sheet.classList.contains('near')) return;
+    // PC の塊が効いていない＝隣には出ていない（iPhone / iPad）。今までどおり何もしない
+    if (getComputedStyle(sheet.querySelector('.sheetbox')).position !== 'absolute') return;
+    var card = null;
+    el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === nearName) card = t; });
+    var a = card && card.getBoundingClientRect(), n = el.tabs.getBoundingClientRect();
+    var seen = a && a.bottom > n.top && a.top < Math.min(n.bottom, innerHeight);
+    if (seen && seatIdx(nearName) === nearIdx) {
+      if (resized) return nearSheet(nearName);
+      if (Math.abs(a.top - nearTop) < 20) return;   // 札の高さが少し変わっただけ
+    }
+    if (sheet.querySelector('.nameedit')) sheet.classList.remove('near');
+    else closeSheet();
+  }
+  window.addEventListener('resize', function () { nearCheck(true); });
+  el.tabs.addEventListener('scroll', function () { nearCheck(); }, { passive: true });
 
   // 右上の ↻。版が変わったときは自動で読み込み直すが、
   // 「反応がおかしい」と感じたときに自分で試せる場所が要る
