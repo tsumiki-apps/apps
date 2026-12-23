@@ -134,6 +134,8 @@ check('古い短い形の下に新しい長い形があれば新しい方（長�
 console.log('■ ログインの方法を選ぶ画面（1 を押してよいか）');
 const meth = fs.readFileSync(path.join(FIX, 'login方法_51桁.txt'), 'utf8');
 check('方法の画面・カーソルが 1 → 押す', AUTH.loginMethodOpen(meth), true);
+check('下の文字が小文字の esc to cancel（v2.1.356）でも押す',
+  AUTH.loginMethodOpen(meth.replace(/Esc to cancel/, 'esc to cancel')), true);
 check('カーソルが 2 に動いていたら押さない',
   AUTH.loginMethodOpen(meth.replace('  ❯ 1.', '    1.').replace('    2. Anthropic', '  ❯ 2. Anthropic')), false);
 check('ふつうの選ぶ画面（許可）では押さない',
@@ -165,6 +167,8 @@ check('空の画面では押さない', AUTH.loginDone(''), false);
 console.log('■ コードを貼る欄（クリップボードを送ってよいか）');
 const pasteScr = fs.readFileSync(path.join(FIX, 'login画面_51桁.txt'), 'utf8');
 check('貼る欄が開いている → 送ってよい', AUTH.pasteOpen(pasteScr), true);
+check('「>」が次の行に落ちて esc が小文字の画面（v2.1.356）→ 送ってよい',
+  AUTH.pasteOpen('  Paste code here if prompted\n  >\n\n  esc to cancel\n'), true);
 check('通った画面では送らない', AUTH.pasteOpen(done), false);
 check('ふつうの入力欄では送らない', AUTH.pasteOpen('⏺ 終わりました\n────\n❯ \n────'), false);
 check('上に古い貼る欄が残っていても、下がふつうの画面なら送らない',

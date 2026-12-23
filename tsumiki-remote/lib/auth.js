@@ -141,7 +141,8 @@ function loginMethodOpen(text) {
   //    コマンド表示にこの2行が載っていても true になり、許可の画面なら '1' が「Yes」になる。
   //    なので①いちばん下の行が `Esc to cancel` ②いちばん下の `❯` の行（＝本当のカーソル）が
   //    1. Claude account ③その上に見出し、の3つが揃ったときだけ
-  if (!/^\s*Esc to cancel\s*$/.test(tail[tail.length - 1] || '')) return false;
+  // 2026-12-23 v2.1.356 で小文字の `esc to cancel` に変わり押せなくなった＝大小は問わない
+  if (!/^\s*Esc to cancel\s*$/i.test(tail[tail.length - 1] || '')) return false;
   let cur = -1;
   for (let i = tail.length - 1; i >= 0; i--) if (/^\s*❯/.test(tail[i])) { cur = i; break; }
   if (cur < 0 || !/^\s*❯\s*1\.\s*Claude account with subscription/.test(tail[cur])) return false;
@@ -171,8 +172,11 @@ function loginDone(text) {
 // ＝通った後や別の画面に送ると、鍵のような文字列がふつうの指示として送られてしまう（反証役）
 function pasteOpen(text) {
   const lines = meaningful(text);
-  if (!/^Esc to cancel$/.test(lines[lines.length - 1] || '')) return false;
-  return /^Paste code here/i.test(lines[lines.length - 2] || '');
+  if (!/^Esc to cancel$/i.test(lines[lines.length - 1] || '')) return false;
+  // 狭い幅では行末の `>` が次の行に落ちる（2026-12-23・51桁で実物）。`>` だけの行は1つ飛ばす
+  let k = lines.length - 2;
+  if (lines[k] === '>') k--;
+  return /^Paste code here/i.test(lines[k] || '');
 }
 
 module.exports = { SOON_MS, stateOf, quiet, whenText, notifyText, findLoginUrl, loginMethodOpen, loginDone, pasteOpen };
