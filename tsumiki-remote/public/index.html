@@ -2359,6 +2359,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   var memoTimer = null;
   var MEMO_WAIT_MS = 700;      // 打つ手が止まってから送るまで（1文字ごとに送らない）
   var sessions = [];
+  var NEAR_ADD = '+';   // ＋ の札の印。席の名前（work1 など）とは重ならない。
+                        // 開いた直後に預けた写しから札を描くので、nearSheet の所ではなくここで決めておく
   // Claude の席の呼び名（claude-c9）→ tmux の席（work2）。履歴の中の呼び名を札に置き換えるのに使う（→ seatOfAgent）
   var agents = {}, agentsKey = '';
   var timer = null;
@@ -3304,6 +3306,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     }
     var add = document.createElement('button');
     add.className = 'tab add';
+    add.dataset.seat = NEAR_ADD;   // モデルを選ぶ紙も ＋ のすぐ右に出す（nearSheet が引く）
     // 文字を出さないので、読み上げ用の名前はここで補う
     add.setAttribute('aria-label', 'Claude を追加');
     add.innerHTML = '＋' + CLAUDE_MARK;
@@ -3575,6 +3578,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         function () { closeSheet(); newSession('claude', m); },
         { on: m.arg === last, dot: m.cls });
     });
+    nearSheet(NEAR_ADD);
   }
 
   function newSession(kind, model) {
@@ -7805,6 +7809,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     if (sheet.hidden || !sheet.classList.contains('near')) return;
     // PC の塊が効いていない＝隣には出ていない（iPhone / iPad）。今までどおり何もしない
     if (getComputedStyle(sheet.querySelector('.sheetbox')).position !== 'absolute') return;
+    // モデルを選ぶ紙はどの席のものでもない＝札が動いても取り違えない。閉じずにその場に残す
+    if (nearName === NEAR_ADD) { if (resized) nearSheet(NEAR_ADD); return; }
     var card = null;
     el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === nearName) card = t; });
     var a = card && card.getBoundingClientRect(), n = el.tabs.getBoundingClientRect();
