@@ -12,20 +12,27 @@
   ・_work に、この道具が作ったのではない同じ名前のフォルダがあれば、混ぜずに「席の名前(2)」にする
     （作ったフォルダの控え＝~/.cache/tsumiki/work_sessions.json）。
   ・「…_返信.txt」は既定で入れない（共有相手に見せる物ではない）。名前を指定したときだけ入れる。
+  ・コピーした時の元の指紋（sha256）を控える（work_copied.json）。共有フォルダの中で Keynote などが開かれると、
+    文を直していなくても中身と形（ファイル→フォルダ）が変わる。中身を比べるだけだと「別の物」に見えて
+    前の版をもう一度入れてしまうので、元が同じなら「もうある」とする（2026-12-23 に実際に起きた）。
+  ・別名の「(2)」は、いっしょにコピーするほかの物の名前を避ける（前の版が新しい版の名前を取らない）。
+  ・--dry は、中の文字に個人情報らしい物があれば「要確認」、画像などは「中を見ていない」と出す（tsumiki_work_look.py）。
   ・飛ばした物・読めなかった物は必ず表示する。_work が見えないときは作らずに止まる。
 ⚠️ 試すときは TSUMIKI_WORK_ROOT と、TSUMIKI_OUT_ROOT / TSUMIKI_OUT_MAP に作業用の場所を渡す
    （途中の物と控えは TSUMIKI_WORK_ROOT の隣 .work_state に置かれ、本物の控えを汚さない）。
 """
-import fcntl, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
+import fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tsumiki_out as out
+from tsumiki_work_look import look
 
 TEST_ROOT = os.environ.get('TSUMIKI_WORK_ROOT')
 ROOT = TEST_ROOT or os.path.expanduser('~/Library/Mobile Documents/com~apple~CloudDocs/つみきリモート制作物_work')
 STATE = (os.path.join(os.path.dirname(os.path.abspath(TEST_ROOT)), '.work_state') if TEST_ROOT
          else os.path.expanduser('~/.cache/tsumiki'))
 MAP_FILE = os.path.join(STATE, 'work_sessions.json')
+COPIED_FILE = os.path.join(STATE, 'work_copied.json')   # {元の席/名前: {元の指紋: _work の中の場所}}
 TMP_DIR = os.path.join(STATE, 'work_tmp')   # 途中の物は共有フォルダの外に置く（止められても相手に見えない）
 BUNDLES = ('.key', '.numbers', '.pages', '.app', '.band', '.rtfd')   # フォルダの形でも1つの物として扱う
 REPLY_RE = re.compile(r'_返信(\(\d+\))?\.txt$')
@@ -88,14 +95,43 @@ def same(a, b):
     return r.returncode == 0
 
 
-def place(src, dst):
-    """(置く先, もうある名前)。どちらか片方だけが入る"""
+def digest(p):
+    """中身の指紋。フォルダの形の物は、中の名前と中身をまとめて1つにする"""
+    h = hashlib.sha256()
+    if not os.path.isdir(p):
+        files = [(p, '')]
+    else:
+        files = sorted((os.path.join(d, n), os.path.relpath(os.path.join(d, n), p))
+                       for d, _, ns in os.walk(p) for n in ns if n != '.DS_Store')
+    for f, rel in files:
+        one = hashlib.sha256()
+        with open(f, 'rb') as fh:
+            while b := fh.read(1 << 20):
+                one.update(b)
+        h.update(rel.encode() + b'\0' + one.digest())
+    return h.hexdigest()
+
+
+def slow(fn, what):
+    """iCloud の読み出しが返らないときは、その1つだけをあきらめる"""
+    st, v = out.within(fn, LIMIT)
+    if st == 'timeout':
+        raise OSError('iCloud が返りません：' + what)
+    if st == 'error':
+        raise v
+    return v
+
+
+def place(src, dst, taken=()):
+    """(置く先, もうある名前)。どちらか片方だけが入る。taken＝ほかの物が使う名前（避ける）"""
     d, base = os.path.split(dst)
     m = re.match(r'(.+?)((?:\.tar)?\.[^.]+)$', base)
     stem, ext = m.groups() if m else (base, '')
     n, p = 1, dst
-    while os.path.lexists(p):
-        if same(src, p):
+    if v := re.match(r'(.+)\((\d+)\)$', stem):     # 「名前(2)」の次は「名前(2)(2)」でなく「名前(3)」
+        stem, n = v[1], int(v[2])
+    while os.path.lexists(p) or nfc(p) in taken:
+        if os.path.lexists(p) and same(src, p):
             return None, p
         n += 1
         p = os.path.join(d, f'{stem}({n}){ext}')
@@ -129,11 +165,18 @@ def clear_tmp():
         os.unlink(tmp)
 
 
-def load_map():
-    if not os.path.exists(MAP_FILE):
+def load_map(path=None):
+    path = path or MAP_FILE
+    if not os.path.exists(path):
         return {}
-    with open(MAP_FILE, encoding='utf-8') as f:
+    with open(path, encoding='utf-8') as f:
         return json.load(f)
+
+
+def save_map(path, m):
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(m, f, ensure_ascii=False, indent=0)
+    os.replace(path + '.tmp', path)
 
 
 def dest_name(name, m):
@@ -196,27 +239,50 @@ def work(argv):
         print(f'（_work に別の「{name}」があるので「{dest}」に入れます）')
     if not dry and name not in m:
         m[name] = dest
-        with open(MAP_FILE + '.tmp', 'w', encoding='utf-8') as f:
-            json.dump(m, f, ensure_ascii=False, indent=0)
-        os.replace(MAP_FILE + '.tmp', MAP_FILE)
-    done = had = 0
+        save_map(MAP_FILE, m)
+    copied = load_map(COPIED_FILE)
+    names = {x: nfc(os.path.join(ROOT, dest, x)) for x in todo}
+    used = set()                 # この回に決めた名前（--dry では実物がまだ無いので、これで重なりを防ぐ）
+    done = had = warn = 0
     for x in todo:
         try:
-            first = os.path.join(ROOT, dest, x)
-            dst, got = place(os.path.join(src, x), first)
+            here, first = os.path.join(src, x), os.path.join(ROOT, dest, x)
+            key, sha = nfc(name + '/' + x), slow(lambda: digest(here), x)
+            log = copied.setdefault(key, {})
+            old = log.get(sha)
+            if old and os.path.lexists(os.path.join(ROOT, old)):
+                had += 1
+                print('＝ もうある：' + old)
+                continue
+            taken = used | {v for k, v in names.items() if k != x}
+            dst, got = place(here, first, taken)
+            if not got and not dry:
+                copy(here, dst)
+            put = os.path.relpath(got or dst, ROOT)
+            if not dry:
+                log[sha] = put
+                save_map(COPIED_FILE, copied)
             if got:
                 had += 1
-                print('＝ もうある：' + os.path.relpath(got, ROOT))
+                print('＝ もうある：' + put)
                 continue
-            if not dry:
-                copy(os.path.join(src, x), dst)
+            used.add(nfc(dst))
             done += 1
-            print(('・ 予定：' if dry else '✓ ') + os.path.relpath(dst, ROOT)
-                  + ('（前の版も残っています。新しいのはこちら）' if dst != first else ''), flush=True)
+            print(('・ 予定：' if dry else '✓ ') + put
+                  + (f'（元は「{x}」。同じ名前の別の物があるので名前を変えます）' if dst != first else ''), flush=True)
+            if dry:
+                hits, seen = slow(lambda: look(here), x)
+                warn += bool(hits) or not seen
+                if hits:
+                    print('   ⚠ 要確認：' + '・'.join(hits))
+                if not seen:
+                    print('   ⚠ 中を見ていない（画像など）。開いて確かめる')
         except (OSError, subprocess.TimeoutExpired) as e:
             bad += 1
             print(f'✗ できなかった：{x}（{e}）')
-    print(f'コピー{"予定" if dry else ""} {done}・もうある {had}・できなかった {bad}')
+    print(f'コピー{"予定" if dry else ""} {done}・もうある {had}・できなかった {bad}' + (f'・要確認 {warn}' if dry else ''))
+    if dry:
+        print('（下見は文字だけの目安です。敬称のない氏名・店名・私用かどうか・中の画像は見分けられません）')
     return 1 if bad else 0
 
 
