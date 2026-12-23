@@ -1457,6 +1457,14 @@
     /* 右の逃げ16px。⏺ ① などは端末の数え（1桁）より広く出るので、桁いっぱいの行で最後の1字が
        次の行へ落ちる。measureCols は今までの余白で数えるので、桁は減らない */
     #out .blk{padding-right:0;margin-right:-12px}
+    /* 席のメニューは、押した席のすぐ右に出す（2026-12-23 本人が案2を選んだ）。
+       真ん中に出すと、左端の席からマウスを大きく動かすことになる。位置は nearSheet が入れる。
+       後ろは暗くしない。外側を押すと閉じるのは同じ。⋯ から開く紙は今までどおり真ん中 */
+    #sheet.near,.sheetghost.near{background:transparent;padding:0}
+    #sheet.near .sheetbox,.sheetghost.near .sheetbox{
+      position:absolute;left:var(--nx,24px);top:var(--ny,24px);width:300px;max-height:calc(100dvh - 16px);
+      border-radius:16px;padding:12px;box-shadow:0 12px 40px rgba(0,0,0,.6);transform-origin:0 0;
+    }
     footer{padding:4px 0 8px}
     #dest{padding:0 0 4px 4px}
     #dest .memobox{height:30px;border-width:0;border-radius:8px}
@@ -3244,6 +3252,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       var ms = BREATH_MS[st];
       if (ms) b.style.setProperty('--breath-delay', (-(Date.now() % ms) / 1000) + 's');
       b.setAttribute('aria-selected', String(s.name === current));
+      b.dataset.seat = s.name;   // nearSheet が札を引く
       // 種類の札は、モデルが分かっていればモデル名にして、色もそのモデルの色にする
       // （「Claude」と「Opus」を並べない＝札が狭いのと、Claude であることは
       //   もう場所で分かっているため）
@@ -6957,7 +6966,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
   }
 
   // 1件ずつの終了。保護している席なら確認してから
-  function killOrConfirm(name) {
+  // near＝席のメニューから来たとき。確認も席の隣に出す
+  function killOrConfirm(name, near) {
     var s = null;
     sessions.forEach(function (x) { if (x.name === name) s = x; });
     // 作業中の席は Claude Code を途中で強制停止するので、保護と同じくもう1回聞く
@@ -6969,6 +6979,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     sheetBody.appendChild(head);
     sheetItem('終了', '取り消せません', function () { closeSheet(); doKill(name); },
       { icon: 'power', iconCls: 'stop' });
+    if (near) nearSheet(name);
   }
 
   // 選ばれている札をもう一度タップしたときのメニュー。⋯（右上）まで行かずに、
@@ -7025,7 +7036,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         var back = function () { if (c.isConnected) c.replaceWith(killB); };
         var timer = setTimeout(back, 5000);
         c.querySelector('.no').onclick = function () { clearTimeout(timer); back(); };
-        c.querySelector('.yes').onclick = function () { clearTimeout(timer); closeSheet(); killOrConfirm(s.name); };
+        c.querySelector('.yes').onclick = function () { clearTimeout(timer); closeSheet(); killOrConfirm(s.name, true); };
         // 替わった直後の連打で確認なしに終了しないよう、「終了」は0.4秒だけ押せなくする
         var yes = c.querySelector('.yes'); yes.disabled = true;
         setTimeout(function () { yes.disabled = false; }, 400);
@@ -7033,6 +7044,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       },
       { icon: 'power', iconCls: 'stop',
         val: s.status === 'busy' ? '作業中' : s.keep ? '保護中' : '', valCls: 'danger' });
+    nearSheet(s.name);
   }
 
   // 許可のしかたを選ぶ。押すと Mac 側で shift+tab を必要な回数だけ押してくれる
@@ -7062,6 +7074,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
         { on: now, icon: m.icon, iconCls: now ? 'ok' : 'claude',
           val: now ? 'now' : '' });
     });
+    nearSheet(name);
   }
 
   function doPerm(name, m) {
@@ -7126,6 +7139,7 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
       sheetItem('自動に戻す', s.auto ? '「' + s.auto + '」に戻ります' : 'Claude が書く題名に戻ります',
         function () { closeSheet(); doRename(name, ''); }, { icon: 'undo', iconCls: 'dark' });
     }
+    nearSheet(name);
     // シートを開いた指の動きの中で呼ぶ＝iPhone でもキーボードが出る
     imeNote('名札の欄に焦点');
     try { input.focus(); } catch (e) {}
@@ -7608,7 +7622,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     var g = sheet.cloneNode(true);
     g.removeAttribute('id');
     g.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
-    g.className = 'sheetghost' + (sheet.classList.contains('cam') ? ' cam' : '');
+    g.className = 'sheetghost' + (sheet.classList.contains('cam') ? ' cam' : '')
+      + (sheet.classList.contains('near') ? ' near' : '');
     g.setAttribute('aria-hidden', 'true');
     g.inert = true;
     // 中のスクロール位置も写す（写しは先頭に戻ってしまう）
@@ -7740,12 +7755,31 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
 
   function openSheet(title) {
     sheet.classList.remove('cam');   // カメラのときだけ広げた枠を戻す
+    sheet.classList.remove('near');  // 席の隣に出すのは、開いた側が nearSheet を呼んだときだけ
     dropGhost();                     // 閉じる動きの途中で次のシートが開いたら、抜け殻はすぐ消す
     sheetTitle.textContent = title;
     sheetBody.innerHTML = '';
     loginStep = '';   // ほかのシートに替わった＝ログインの巡回はもうここを描かない
     sheet.hidden = false;
   }
+
+  // 開いているシートを、その席の札のすぐ右に置く。中身を全部入れてから呼ぶ（高さで下端を決めるため）。
+  // 見た目は CSS の #sheet.near＝PC の幅でマウスのときだけ効く。iPhone / iPad では何も変わらない
+  var nearName = '';
+  function nearSheet(name) {
+    var card = null;
+    el.tabs.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.seat === name) card = t; });
+    if (!card || sheet.hidden) return;
+    nearName = name;
+    sheet.classList.add('near');
+    var a = card.getBoundingClientRect(), h = sheet.querySelector('.sheetbox').offsetHeight;
+    sheet.style.setProperty('--nx', Math.round(a.right + 8) + 'px');
+    // 下の席でも画面からはみ出さないよう、入りきるところまで上げる
+    sheet.style.setProperty('--ny', Math.round(Math.max(8, Math.min(a.top, innerHeight - h - 8))) + 'px');
+  }
+  window.addEventListener('resize', function () {
+    if (!sheet.hidden && sheet.classList.contains('near')) nearSheet(nearName);
+  });
 
   // 右上の ↻。版が変わったときは自動で読み込み直すが、
   // 「反応がおかしい」と感じたときに自分で試せる場所が要る
