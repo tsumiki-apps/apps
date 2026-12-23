@@ -1425,6 +1425,43 @@
   }
   .sheetbody .camacts button { flex: 1; min-height: 44px; padding: 0 8px; text-align: center; font-size: 15px; }
   .camnote { color: var(--dim); font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+  /* --- PC（マウスで使う900px以上）: 余白を詰めて、画面をほぼ全部つかう（2026-12-23 本人の依頼） ----
+     ・本文の幅の頭打ち（1060px）を外し、右の列いっぱいに広げる（桁の上限は measureCols と server.js の COLS_MAX）
+     ・ヘッダーを左の列の上に入れ、本文を画面の一番上から始める
+     ・キー行・入力欄を低くする。44px は指のための大きさなので、マウスのときだけ詰める
+     iPhone / iPad は pointer が coarse なのでここに来ない（トラックパッドを付けた iPad も同じ）。
+     戻す＝この塊を消す */
+  /* 半角をちょうど 0.5em にした Menlo（0.602em × 83.06%）。日本語1文字＝半角2つぶんになり、
+     端末が数えた桁と画面の幅が合う＝日本語の行が右端まで届く（SF Mono のままだと約2割空く） */
+  @font-face{font-family:"Tsumiki Half";src:local("Menlo-Regular"),local("Menlo Regular"),local("Menlo");size-adjust:83.06%;font-weight:400}
+  @font-face{font-family:"Tsumiki Half";src:local("Menlo-Bold"),local("Menlo Bold");size-adjust:83.06%;font-weight:700}
+  @media (min-width:900px) and (min-height:600px) and (hover:hover) and (pointer:fine){
+    body{
+      grid-template-columns:clamp(212px,17vw,260px) minmax(0,1fr);
+      grid-template-rows:auto auto minmax(0,1fr) auto;
+      grid-template-areas:"nav auth" "nav stale" "nav main" "nav foot";
+      column-gap:8px;padding:8px 8px 0;
+    }
+    /* ヘッダーは席の列の頭に重ねて置く。行に割り当てると、その高さが帯（auth・stale）の行へ
+       漏れて、本文の上に28pxの空きが残る（実測）。全行にまたがらせれば漏れない */
+    header{grid-area:1/1/-1/2;align-self:start;height:42px;padding:0 0 8px 4px;gap:2px}
+    header .logo{height:26px}
+    header .conn .txt{display:none}
+    #menu,#reload,#usage,#batt{min-width:34px;min-height:34px;padding:0 6px}
+    nav{margin-top:42px;padding:0 0 8px;gap:6px}
+    .tab{padding:8px 10px}
+    .tab.add{min-height:40px}
+    #authbar,#stale,main,
+    footer > #dest,footer > #keys,footer > #atts,footer > #sug,footer > .row{max-width:none}
+    #out{--mono:"Tsumiki Half","Hiragino Sans",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;padding:10px 12px}
+    footer{padding:4px 0 8px}
+    #dest{padding:0 0 4px 4px}
+    #dest .memobox{height:30px;border-width:0;border-radius:8px}
+    #sug{min-height:34px;padding-top:2px;padding-bottom:2px}
+    #keys button{min-height:34px;min-width:38px;padding:4px 10px}
+    #pick,#send{width:40px;height:40px}
+    #cmd{padding:8px 14px}
+  }
 </style>
 </head>
 <body>
@@ -5576,8 +5613,8 @@ window.__ORB={MODE_DRAWS:Ct,MODE_FRAMES:vt,STATE_TO_MODE:Ot,finalizeFrame:L,make
     var pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
     var avail = el.out.clientWidth - pad + 8 - 16;       // #out padding / .blk margin / .blk padding
     if (!(per > 0) || !(avail > 0)) return 0;
-    // 上限は server.js の COLS_MAX と同じ。大きい iPad の横向きで120桁に頭打ちしないよう160（2026-10-02）
-    return Math.max(40, Math.min(160, Math.floor(avail / per)));
+    // 上限は server.js の COLS_MAX と同じ。広い PC の画面で頭打ちしないよう240（2026-12-23）
+    return Math.max(40, Math.min(240, Math.floor(avail / per)));
   }
 
   // --------------------------------- プレビュー付きの質問のときだけ、端末を広く借りる

@@ -911,7 +911,7 @@ const FULL_OPT = '@tsumiki_full';
 const ROWS_FULL = 400;
 const FULL_ENV = 'CLAUDE_CODE_NO_FLICKER=1 ';
 const COLS_MIN = 40;
-const COLS_MAX = 160;   // 大きい iPad の横向き（index.html の measureCols と同じ上限）
+const COLS_MAX = 240;   // 広い PC の画面（index.html の measureCols と同じ上限。2026-12-23 に160から）
 const COLS_DEFAULT = 60;
 
 function clampCols(v) {
