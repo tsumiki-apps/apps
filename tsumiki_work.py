@@ -17,11 +17,12 @@
     前の版をもう一度入れてしまうので、元が同じなら「もうある」とする（2026-12-23 に実際に起きた）。
   ・別名の「(2)」は、いっしょにコピーするほかの物の名前を避ける（前の版が新しい版の名前を取らない）。
   ・--dry は、中の文字に個人情報らしい物があれば「要確認」、画像などは「中を見ていない」と出す（tsumiki_work_look.py）。
+  ・前に使った席のフォルダでも、こちらが入れた物が1つも残っていなければ別の人の物とみなし、混ぜずに別名にする。
   ・飛ばした物・読めなかった物は必ず表示する。_work が見えないときは作らずに止まる。
 ⚠️ 試すときは TSUMIKI_WORK_ROOT と、TSUMIKI_OUT_ROOT / TSUMIKI_OUT_MAP に作業用の場所を渡す
    （途中の物と控えは TSUMIKI_WORK_ROOT の隣 .work_state に置かれ、本物の控えを汚さない）。
 """
-import fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
+import ctypes, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tsumiki_out as out
@@ -151,9 +152,17 @@ def copy(src, dst):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.lexists(dst):
             raise OSError('同じ名前の物が途中で現れた')
-        os.rename(tmp, dst)
+        move_new(tmp, dst)
     finally:
         clear_tmp()
+
+
+def move_new(a, b):
+    """移す。確かめた直後に同じ名前の物が同期で現れても、上書きせずに失敗する（RENAME_EXCL）"""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renamex_np(os.fsencode(a), os.fsencode(b), 4):
+        n = ctypes.get_errno()
+        raise OSError(n, os.strerror(n))
 
 
 def clear_tmp():
@@ -169,8 +178,14 @@ def load_map(path=None):
     path = path or MAP_FILE
     if not os.path.exists(path):
         return {}
-    with open(path, encoding='utf-8') as f:
-        return json.load(f)
+    try:
+        with open(path, encoding='utf-8') as f:
+            m = json.load(f)
+    except ValueError:
+        m = None
+    if not isinstance(m, dict):
+        raise Stop('控えが壊れています（直すまでコピーしません）：' + path)
+    return m
 
 
 def save_map(path, m):
@@ -179,9 +194,18 @@ def save_map(path, m):
     os.replace(path + '.tmp', path)
 
 
-def dest_name(name, m):
+def dest_name(name, m, copied):
+    puts = [p for k, v in copied.items() if k.startswith(name + '/') for p in v.values()]
+    left = [p for p in puts if os.path.lexists(os.path.join(ROOT, p))]
     if name in m:
-        return m[name]
+        d = os.path.join(ROOT, m[name])
+        mine = [p for p in puts if p.startswith(m[name] + '/')]
+        there = os.path.isdir(d) and [x for x in os.listdir(d) if x != '.DS_Store']
+        if not mine or not there or any(p in left for p in mine):
+            return m[name]
+        # 入れた物が1つも残っていないのに、ほかの物がある＝別の人が作り直したフォルダかもしれない
+    elif left:      # 席の控えだけ無くなったとき
+        return left[-1].split('/')[0]
     cand, n = name, 2
     while cand in m.values() or os.path.lexists(os.path.join(ROOT, cand)):
         cand, n = f'{name}({n})', n + 1
@@ -234,14 +258,15 @@ def work(argv):
         print(f'✗ コピーする物がありません（{name}）')
         return 1
     m = load_map()
-    dest = dest_name(name, m)
+    copied = load_map(COPIED_FILE)
+    dest = wait(lambda: dest_name(name, m, copied), '共有フォルダの中')
     if dest != name:
         print(f'（_work に別の「{name}」があるので「{dest}」に入れます）')
-    if not dry and name not in m:
+    if not dry:
         m[name] = dest
         save_map(MAP_FILE, m)
-    copied = load_map(COPIED_FILE)
-    names = {x: nfc(os.path.join(ROOT, dest, x)) for x in todo}
+        save_map(COPIED_FILE, copied)     # 控えを書けないなら、コピーする前にここで止まる
+    names = {x: nfc(os.path.join(ROOT, dest, x)) for x in ok}     # 今回選ばなかった物の名前も避ける
     used = set()                 # この回に決めた名前（--dry では実物がまだ無いので、これで重なりを防ぐ）
     done = had = warn = 0
     for x in todo:
@@ -250,39 +275,53 @@ def work(argv):
             key, sha = nfc(name + '/' + x), slow(lambda: digest(here), x)
             log = copied.setdefault(key, {})
             old = log.get(sha)
+            when = time.strftime('%-m/%-d %H:%M', time.localtime(os.path.getmtime(here)))
+            tail = '' if os.path.basename(x) == os.path.basename(old or '') or not old else f'元は「{x}」・'
             if old and os.path.lexists(os.path.join(ROOT, old)):
                 had += 1
-                print('＝ もうある：' + old)
+                try:
+                    eq = slow(lambda: same(here, os.path.join(ROOT, old)), old)
+                    memo = '' if eq else '・共有側は開かれるか直されるかして、今は元と中身が違う'
+                except (OSError, subprocess.TimeoutExpired):
+                    memo = '・共有側の今の中身は確かめられなかった'
+                print(f'＝ もうある：{old}（{tail}元の更新 {when}{memo}）')
                 continue
             taken = used | {v for k, v in names.items() if k != x}
-            dst, got = place(here, first, taken)
+            dst, got = slow(lambda: place(here, first, taken), x)
             if not got and not dry:
                 copy(here, dst)
-            put = os.path.relpath(got or dst, ROOT)
+            put, lost = os.path.relpath(got or dst, ROOT), ''
             if not dry:
+                for v in copied.values():      # 同じ場所を指す古い控えを消す（今そこにあるのは、この中身）
+                    for h in [h for h, q in v.items() if q == put]:
+                        del v[h]
                 log[sha] = put
-                save_map(COPIED_FILE, copied)
+                try:
+                    save_map(COPIED_FILE, copied)
+                except OSError as e:
+                    lost = f'・⚠ コピーは済んだが控えを書けなかった：{e}'
+            tail = '' if os.path.basename(put) == os.path.basename(x) else f'元は「{x}」・'
+            info = f'（{tail}元の更新 {when}{lost}）'
             if got:
                 had += 1
-                print('＝ もうある：' + put)
+                print('＝ もうある：' + put + info)
                 continue
             used.add(nfc(dst))
             done += 1
-            print(('・ 予定：' if dry else '✓ ') + put
-                  + (f'（元は「{x}」。同じ名前の別の物があるので名前を変えます）' if dst != first else ''), flush=True)
+            print(('・ 予定：' if dry else '✓ ') + put + info, flush=True)
             if dry:
-                hits, seen = slow(lambda: look(here), x)
-                warn += bool(hits) or not seen
+                hits, unseen = slow(lambda: look(here, x), x)
+                warn += bool(hits or unseen)
                 if hits:
                     print('   ⚠ 要確認：' + '・'.join(hits))
-                if not seen:
-                    print('   ⚠ 中を見ていない（画像など）。開いて確かめる')
+                if unseen:
+                    print('   ⚠ ' + unseen + '。目で見て確かめる')
         except (OSError, subprocess.TimeoutExpired) as e:
             bad += 1
             print(f'✗ できなかった：{x}（{e}）')
-    print(f'コピー{"予定" if dry else ""} {done}・もうある {had}・できなかった {bad}' + (f'・要確認 {warn}' if dry else ''))
+    print(f'コピー{"予定" if dry else ""} {done}・もうある {had}・できなかった {bad}' + (f'・目で見る物 {warn}' if dry else ''))
     if dry:
-        print('（下見は文字だけの目安です。敬称のない氏名・店名・私用かどうか・中の画像は見分けられません）')
+        print('（下見は文字だけの目安です。敬称のない氏名・店名・私用かどうかは見分けられません）')
     return 1 if bad else 0
 
 

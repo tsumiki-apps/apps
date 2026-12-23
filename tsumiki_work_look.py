@@ -1,26 +1,35 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""共有フォルダへコピーする前に、中の文字に個人情報らしい物がないか下見する（tsumiki_work.py --dry が呼ぶ）。
+"""共有フォルダへコピーする前に、個人情報らしい物がないか下見する（tsumiki_work.py --dry が呼ぶ）。
 
-look(パス) → ([見つかった物の説明], 中の文字を読めたか)
-  読める：文字のファイル・HTML・PDF・Word/PowerPoint/Excel・Keynote/Numbers/Pages（フォルダの形も）
-  読めない：画像・動画・zip など（呼ぶ側が「中を見ていない」と出す）。中に入っている画像の文字も読めない。
-⚠️ 目安だけ。敬称のない氏名・店名・私用かどうかは見分けられない。0件＝安全ではない。
-見つけた値はそのまま出さない（報告や記録に写らないように、頭の3文字だけ）。
+look(パス, 表示名) → ([見つかった物の説明], 見ていない所の説明 or '')
+  読める：文字のファイル・HTML・PDF・Word/PowerPoint/Excel・Keynote/Numbers/Pages（フォルダの形も）と、ファイルの名前
+  読めない：画像・動画・zip など＝「中を見ていない」。書類に入っている画像の中の文字＝「中の画像は見ていない」。
+  ⚠️ 読めなかった物を「問題なし」に見せない。迷ったら「見ていない」と返す（2026-12-23 反証役の指摘）。
+⚠️ 目安だけ。敬称のない氏名・店名・私用かどうかは見分けられない。何も出ない＝安全ではない。
+見つけた値はそのまま出さない（報告や記録に写らないように、頭の1〜2文字だけ）。
 """
-import io, os, re, subprocess, zipfile
+import base64, html, io, os, re, subprocess, unicodedata, zipfile
 
 TEXT = ('.txt', '.md', '.csv', '.tsv', '.html', '.htm', '.json', '.svg', '.xml', '.py', '.js', '.css', '.vcf', '.ics')
 OFFICE = ('.docx', '.pptx', '.xlsx')
 IWORK = ('.key', '.numbers', '.pages')
-NOT_NAME = ('お客様', '皆様', '各様', '同様', '仕様', '模様', '多様', '一様', '異様', '有様', '神様', '王様', '奥様', '子様',
-            '客様', '何様', '左様', '両様', '逆様')
+IMAGE = ('.png', '.jpg', '.jpeg', '.gif', '.heic', '.tif', '.tiff', '.webp', '.pdf', '.mov', '.mp4', '.m4v')
+NONE, PART = '中を見ていない（画像など）', '文字は見た。中の画像は見ていない'
+# 宛名ではない「様」。人の名前の終わりと重なる物（金子様・健一様・喜多様）は、まるごと一致したときだけ除く
+NOT_NAME = {x + '様' for x in ('皆 各 一 多 異 有 神 王 奥 子 何 左 両 逆 殿 貴 今 外 みな おかげ おつかれ '
+                              'ごちそう ごくろう おあいにく あり さかさ おひと').split()}
+NOT_END = ('客様', '仕様', '同様', '模様', '文様', '紋様')
+NAME = r'[一-龠々ァ-ヶー]{1,8}(?:[ \t]{1,2}[一-龠々ァ-ヶーぁ-ん]{1,6})?|(?<![ぁ-ん一-龠々ァ-ヶー])[ぁ-ん]{2,6}'
+FILE_END = r'(?!(?:png|jpe?g|gif|webp|svg|heic|pdf|js|css|json|html?|woff2?|mp4|mov)\b)'
+# 長さに上限を付ける（区切りのない長い英数字で、時間が長さの2乗に伸びるのを防ぐ）
 RULES = (
-    ('メール', re.compile(r'[\w.+-]{2,}@[\w-]{2,}(?:\.[\w-]+)*\.[a-z]{2,}', re.A)),
-    ('電話', re.compile(r'(?<![\w.-])(?:0\d{1,3}-\d{2,4}-\d{4}|0[5789]0\d{8}|\+81[ -]?\d[\d -]{7,12}\d)(?![\w-])', re.A)),
-    ('住所', re.compile(r'〒\s*\d{3}-?\d{4}|[都道府県][一-龠ぁ-んァ-ヶ]{1,8}[市区町村][一-龠ぁ-んァ-ヶ]{0,10}[\d０-９]+(?:丁目|番|[-－−][\d０-９])')),
-    ('宛名', re.compile(r'[一-龠ァ-ヶー]{1,8}様(?![子々式相態])')),
-    ('Macの利用者名', re.compile(r'/Users/[\w.-]+', re.A)),
+    ('メール', 2, re.compile(r'(?<![\w.+-])[\w.+-]{1,64}@(?:[\w-]{1,63}\.){1,5}' + FILE_END + r'[a-z]{2,12}\b', re.A | re.I)),
+    ('電話', 2, re.compile(r'(?<![\w.-])(?:\(?0\d{1,3}\)?[-(‐–−]\d{2,4}[-)‐–−]\d{4}|\(0\d{1,4}\) ?\d{1,4}[- ]?\d{4}'
+                         r'|\(?0[5789]0\)?[- ]?\d{4}[- ]?\d{4}|\+81[ -]?\d[\d -]{7,12}\d)(?![\w-])', re.A)),
+    ('住所', 2, re.compile(r'〒 ?\d{3}-?\d{4}|[一-龠ぁ-んァ-ヶ]{1,8}[市区町村][一-龠ぁ-んァ-ヶ]{1,10} ?\d{1,4}(?:丁目|番|[-‐–−ー]\d)')),
+    ('宛名', 1, re.compile(r'(?:' + NAME + r')[ \t]{0,2}様(?![子々式相態])')),
+    ('Macの利用者名', 0, re.compile(r'/Users/[\w.-]{1,40}', re.A)),
 )
 
 
@@ -62,52 +71,118 @@ def unsnappy(b):
 
 
 def iwa_text(z):
-    return '\n'.join(unsnappy(z.read(n)).decode('utf-8', 'ignore') for n in z.namelist() if n.endswith('.iwa'))
+    names = [n for n in z.namelist() if n.endswith('.iwa')]
+    if not names:
+        raise ValueError('読める中身がない')      # 古い形式など
+    return '\n'.join(unsnappy(z.read(n)).decode('utf-8', 'ignore') for n in names)
+
+
+def iwork(path):
+    if os.path.isdir(path):
+        media = any(n.lower().endswith(IMAGE) for _, _, ns in os.walk(os.path.join(path, 'Data')) for n in ns)
+        with zipfile.ZipFile(os.path.join(path, 'Index.zip')) as z:
+            return iwa_text(z), media
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        media = any('Data/' in n and n.lower().endswith(IMAGE) for n in names)
+        inner = [n for n in names if n.endswith('Index.zip')]
+        if inner:
+            with zipfile.ZipFile(io.BytesIO(z.read(inner[0]))) as y:
+                return iwa_text(y), media
+        return iwa_text(z), media
+
+
+def office(path):
+    out, media = [], False
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        if not any(n.endswith('.xml') and n.split('/')[0] in ('word', 'ppt', 'xl') for n in names):
+            raise ValueError('読める中身がない')
+        for n in names:
+            media = media or '/media/' in n or '/embeddings/' in n
+            if n.endswith(('.xml', '.rels', '.vml')):
+                s = z.read(n).decode('utf-8')
+                out += re.findall(r'mailto:([^"?]{1,200})', s)
+                out.append(re.sub(r'<[^>]+>', '', re.sub(r'</(?:\w+:)?(?:p|si|row)>', '\n', s)))
+    return html.unescape('\n'.join(out)), media
+
+
+def pdf(path):
+    r = subprocess.run(['/opt/homebrew/bin/pdftotext', path, '-'], capture_output=True, timeout=30)
+    s = r.stdout.decode('utf-8', 'ignore')
+    if r.returncode or not s.strip():
+        raise ValueError('PDF の文字を読めない')
+    q = subprocess.run(['/opt/homebrew/bin/pdfimages', '-list', path], capture_output=True, timeout=30)
+    return s, q.returncode != 0 or len(q.stdout.splitlines()) > 2
+
+
+def decode(b):
+    """文字のファイル。どの文字コードか分からなければ ValueError（読めたことにしない）"""
+    for bom, enc in ((b'\xef\xbb\xbf', 'utf-8-sig'), (b'\xff\xfe', 'utf-16'), (b'\xfe\xff', 'utf-16')):
+        if b.startswith(bom):
+            return b.decode(enc)
+    if b'\0' in b:
+        raise ValueError('文字のファイルではない')
+    if b'\x1b$' in b:
+        return b.decode('iso2022_jp')
+    try:
+        return b.decode('utf-8')
+    except UnicodeDecodeError:
+        return b.decode('cp932')
+
+
+def text(path):
+    with open(path, 'rb') as f:
+        s = decode(f.read())
+    more, media = [], [False]
+
+    def embedded(m):
+        kind = m[1].lower()
+        if 'font' in kind or 'woff' in kind:
+            return ''
+        if kind.startswith('text/') or 'json' in kind or 'svg' in kind:
+            try:
+                more.append(decode(base64.b64decode(m[2] + '=' * (-len(m[2]) % 4))))
+                return ''
+            except ValueError:
+                pass
+        media[0] = True
+        return ''
+    s = re.sub(r'data:([\w/+.-]{0,80})(?:;[\w=.-]{1,60}){0,4};base64,([A-Za-z0-9+/=]*)', embedded, s)
+    s = '\n'.join([s] + more)
+    if os.path.splitext(path)[1].lower() in ('.html', '.htm', '.svg', '.xml'):
+        s += '\n' + html.unescape(re.sub(r'<[^<>]{0,5000}>', '', s))      # <span>名前</span>様
+    return s, media[0]
 
 
 def read(path):
-    """中の文字。読めない種類なら None"""
+    """(中の文字, 見ていない画像があるか)。読めなければ例外"""
     ext = os.path.splitext(path)[1].lower()
     if ext in IWORK:
-        if os.path.isdir(path):
-            path = os.path.join(path, 'Index.zip')
-        with zipfile.ZipFile(path) as z:
-            if not any(n.endswith('.iwa') for n in z.namelist()) and 'Index.zip' in z.namelist():
-                with zipfile.ZipFile(io.BytesIO(z.read('Index.zip'))) as y:
-                    return iwa_text(y)
-            return iwa_text(z)
-    if os.path.isdir(path):
-        return None
-    if ext in OFFICE:
-        with zipfile.ZipFile(path) as z:
-            s = ''.join(re.sub(r'</(?:\w+:)?(?:p|si|row)>', '\n', z.read(n).decode('utf-8', 'ignore'))
-                        for n in z.namelist() if n.endswith('.xml'))
-        return re.sub(r'<[^>]+>', '', s)
-    if ext == '.pdf':
-        r = subprocess.run(['/opt/homebrew/bin/pdftotext', path, '-'], capture_output=True, timeout=30)
-        if r.returncode:
-            raise OSError('PDF を読めない')
-        s = r.stdout.decode('utf-8', 'ignore')
-        return s if s.strip() else None      # 画像だけの PDF
-    if ext in TEXT:
-        with open(path, 'rb') as f:
-            s = f.read().decode('utf-8', 'ignore')
-        return re.sub(r'data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+', '', s)
-    return None
+        return iwork(path)
+    if os.path.isfile(path):
+        for exts, fn in ((OFFICE, office), (('.pdf',), pdf), (TEXT, text)):
+            if ext in exts:
+                return fn(path)
+    raise ValueError('読めない種類')
 
 
-def look(path):
-    try:
-        s = read(path)
-    except (OSError, ValueError, IndexError, zipfile.BadZipFile, subprocess.TimeoutExpired):
-        return [], False
-    if s is None:
-        return [], False
-    hits = []
-    for kind, rx in RULES:
-        got = {m[0] for m in rx.finditer(s)}
+def find(s):
+    s, hits = unicodedata.normalize('NFKC', s), []
+    for kind, keep, rx in RULES:
+        got = {re.sub(r'\s', '', m[0]) for m in rx.finditer(s)}
         if kind == '宛名':
-            got = {x for x in got if not x.endswith(NOT_NAME)}
+            got = {x for x in got if x not in NOT_NAME and not x.endswith(NOT_END)}
         if got:
-            hits.append(f'{kind}らしい物{len(got)}種（{"、".join(x[:3] + "…" for x in sorted(got)[:3])}）')
-    return hits, True
+            eg = '（' + '、'.join(sorted({x[:keep] + '…' for x in got})[:3]) + '）' if keep else ''
+            hits.append(f'{kind}らしい物{len(got)}種{eg}')
+    return hits
+
+
+def look(path, name=''):
+    hits = ['名前に' + x for x in find(name or os.path.basename(path))]
+    try:
+        s, media = read(path)
+    except Exception:      # 壊れた物・鍵付き・知らない形。1つのために下見全体を止めない
+        return hits, NONE
+    return hits + find(s), PART if media else ''
