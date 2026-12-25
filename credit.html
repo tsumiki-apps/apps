@@ -2130,6 +2130,10 @@ function normalizeBuckets(){
 // 削除は tombstone（deleted*Ids）で表現し、和集合後に除外する。
 function mergeTomb(a,b){const m={...(a||{})};for(const k in (b||{}))m[k]=Math.max(m[k]||0,b[k]||0);return m;}
 function allTxArr(d){const out=[];Object.values((d&&d.months)||{}).forEach(m=>(m.transactions||[]).forEach(t=>out.push(t)));return out;}
+// 紐付けの解除の記録：t.amzNo={注文id:日時}。正＝解除した（自動では付け直さない）／負＝本人が付け直した。新しい方を採る
+function amzRejected(t,orderId){return !!(t&&t.amzNo&&t.amzNo[orderId]>0);}
+function markAmz(t,orderId,off){t.amzNo={...(t.amzNo||{}),[orderId]:off?Date.now():-Date.now()};}
+function mergeAmzNo(x,y){const m={...(x||{})};for(const k in (y||{}))if(!(k in m)||Math.abs(y[k])>=Math.abs(m[k]))m[k]=y[k];return m;}
 function mergeState(a,b){
   a=a||{};b=b||{};
   const out={months:{},amazonOrders:[],loans:[],payments:[],installments:[],people:[]};
@@ -2142,7 +2146,7 @@ function mergeState(a,b){
   const pref=aPref?a:b, non=aPref?b:a;                 // 新しい方のフィールドを優先採用
   const txMap=new Map();
   allTxArr(non).forEach(t=>{if(t&&t.id)txMap.set(t.id,t);});
-  allTxArr(pref).forEach(t=>{if(t&&t.id)txMap.set(t.id,t);});
+  allTxArr(pref).forEach(t=>{if(!t||!t.id)return;const o=txMap.get(t.id);txMap.set(t.id,o&&o.amzNo?{...t,amzNo:mergeAmzNo(o.amzNo,t.amzNo)}:t);});
   // tombstone除外。ただし再取込で復活させた明細(revivedAt>tombstone)は残す＝古いtombstoneに負けない
   for(const id in out.deletedTxIds){const t=txMap.get(id);if(t&&(t.revivedAt||0)>out.deletedTxIds[id])continue;txMap.delete(id);}
   // Amazon注文：idで和集合→tombstone除外
@@ -2152,9 +2156,11 @@ function mergeState(a,b){
   for(const id in out.deletedAmazonIds)amzMap.delete(id);
   out.amazonOrders=[...amzMap.values()];
   const liveAmz=new Set(amzMap.keys());
+  const cutLinks=new Set();   // 別の端末で解除されていた紐付け
   // 明細を cycleOverride||自然サイクル で1箇所へ再配置。消えた注文への紐付けは外す
   txMap.forEach(t=>{
     if(t.linkedAmazonId&&!liveAmz.has(t.linkedAmazonId)){t={...t};delete t.linkedAmazonId;}
+    if(t.linkedAmazonId&&amzRejected(t,t.linkedAmazonId)){cutLinks.add(t.id+'|'+t.linkedAmazonId);t={...t};delete t.linkedAmazonId;}
     const k=t.cycleOverride||txCycle(t);
     if(!k)return;
     (out.months[k]=out.months[k]||{transactions:[]}).transactions.push(t);
@@ -2164,7 +2170,7 @@ function mergeState(a,b){
   (non.loans||[]).forEach(l=>{if(l&&l.id)loanMap.set(l.id,l);});
   (pref.loans||[]).forEach(l=>{if(l&&l.id)loanMap.set(l.id,l);});
   for(const id in out.deletedLoanIds)loanMap.delete(id);
-  out.loans=[...loanMap.values()];
+  out.loans=[...loanMap.values()].map(l=>l.amazonId&&l.txId&&cutLinks.has(l.txId+'|'+l.amazonId)?{...l,txId:null}:l);
   const liveLoans=new Set(loanMap.keys());
   // 回収：idで和集合→tombstone除外＋親の立て替えが消えたら除外
   const payMap=new Map();
@@ -2190,7 +2196,7 @@ function mergeState(a,b){
 // 収束判定用：保存内容の指紋（updatedAtは無視）。同一なら再保存しない＝同期のping-pong防止
 function stateSig(d){
   if(!d)return '';
-  const tx=[];allTxArr(d).forEach(t=>tx.push(t.id+':'+(t.cycleOverride||'')+':'+(t.linkedAmazonId||'')+':'+((t.note||'').replace(/:/g,';'))+':'+((t.category||'').replace(/:/g,';'))+':'+(t.sort||'')));tx.sort();
+  const tx=[];allTxArr(d).forEach(t=>tx.push(t.id+':'+(t.cycleOverride||'')+':'+(t.linkedAmazonId||'')+':'+((t.note||'').replace(/:/g,';'))+':'+((t.category||'').replace(/:/g,';'))+':'+(t.sort||'')+':'+Object.entries(t.amzNo||{}).map(e=>e.join('=')).sort().join()));tx.sort();
   const ln=(d.loans||[]).map(l=>l.id+':'+l.amount+':'+(l.personName||'')+':'+(l.txId||'')+':'+(l.amazonId||'')).sort();
   const pm=(d.payments||[]).map(p=>p.id+':'+p.amount).sort();
   const az=(d.amazonOrders||[]).map(o=>o.id).sort();
@@ -2606,7 +2612,7 @@ function autoLinkAmazon(eligibleIds){
     pending.forEach(t=>{
       if(t.linkedAmazonId)return;
       const cands=data.amazonOrders
-        .filter(o=>o.amount===t.amount&&!linked.has(o.id)&&Math.abs(daysBetween(t.date,o.orderDate))<=31)
+        .filter(o=>o.amount===t.amount&&!linked.has(o.id)&&!amzRejected(t,o.id)&&Math.abs(daysBetween(t.date,o.orderDate))<=31)
         .sort((a,b)=>Math.abs(daysBetween(t.date,a.orderDate))-Math.abs(daysBetween(t.date,b.orderDate)));
       if(!cands.length)return;
       const c={t,o:cands[0],n:cands.length,dist:Math.abs(daysBetween(t.date,cands[0].orderDate))};
@@ -3113,7 +3119,7 @@ function sortOrderDay(o){return String(o.orderDate||'').replace(/-/g,'/').slice(
 function sortBuyInfo(t){
   const o=findLinkedAmazon(t);
   if(o)return {linked:true,list:[o]};
-  return isAmazonTx(t)?{linked:false,list:findAmazonMatches(t)}:null;
+  return isAmazonTx(t)?{linked:false,list:findAmazonMatches(t).filter(x=>!amzRejected(t,x.id))}:null;
 }
 function sortBuyHtml(b){
   if(!b)return '';
@@ -4735,8 +4741,8 @@ function syncAmazonLoanTx(orderId,txId){
   });
   return changed;
 }
-function linkAmazon(txId,orderId){const t=findTx(txId);if(!t)return;t.linkedAmazonId=orderId;syncAmazonLoanTx(orderId,txId);save();render();}
-function unlinkAmazon(txId){const t=findTx(txId);if(!t)return;const oid=t.linkedAmazonId;delete t.linkedAmazonId;if(oid)syncAmazonLoanTx(oid,null);save();render();}
+function linkAmazon(txId,orderId){const t=findTx(txId);if(!t)return;t.linkedAmazonId=orderId;if(t.amzNo&&t.amzNo[orderId])markAmz(t,orderId,false);syncAmazonLoanTx(orderId,txId);save();render();}
+function unlinkAmazon(txId){const t=findTx(txId);if(!t)return;const oid=t.linkedAmazonId;delete t.linkedAmazonId;if(oid){markAmz(t,oid,true);syncAmazonLoanTx(oid,null);}save();render();}
 
 // データ引き継ぎ
 function exportData(){
