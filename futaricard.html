@@ -845,7 +845,7 @@ function renderHome(p){
   const c=calc(p), k=Math.round(c.kodai), y=Math.round(c.yuzu), long=Math.max(num(k).length,num(y).length)>7||num(k+y).length>9;
   const iss=issueOf(p).st, quiet=iss==='done'||y<=0;
   const yenCnt=id=>'<i>¥</i><span class="counter" data-cnt="'+id+'"></span>';
-  return '<div class="home'+(long?' long':'')+'">'+mixWarnHtml(p)+stmtHtml(p)+
+  return '<div class="home'+(long?' long':'')+'">'+mixWarnHtml(p)+stmtHtml(p)+confirmHtml(p)+
     '<section class="hero" aria-label="合計"><div class="lb">合計</div><div class="all">'+yenCnt('all')+'</div>'+(t=>t?'<div class="when num"><span>'+t.use+'</span><span>（'+t.pay+'）</span></div>':'')(periodText(p))+
     '<div class="tots">'+['kodai','yuzu'].map(t=>'<button type="button" class="tot" data-go="'+t+'"><small><span>'+esc(nm(t))+'</span>'+ic('chevr','ic-sm')+'</small><b>'+yenCnt(t)+'</b></button>').join('')+'</div></section>'+
     '<button class="golist" type="button" id="goList">'+ic('list')+'<span>明細</span><small class="num">'+allItems(p).length+'件</small>'+ic('chevr','ic-sm')+'</button>'+
@@ -1249,6 +1249,12 @@ async function callNotify(payload){
     headers:{'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_ANON}, body:JSON.stringify(payload)});
   return r.json();
 }
+// 発行した額は今と同じでも、前に通知した確定の額とちがうときだけ、上に知らせる
+function confirmHtml(p){
+  const cf=p.confirmed, y=Math.round(calc(p).yuzu);
+  if(!cf||cf.yuzu===y||issueOf(p).st!=='done') return '';
+  return '<div class="banner warn">'+ic('alert')+'<span class="bt num">通知した額 '+yen(cf.yuzu)+' → 今 '+yen(y)+'</span></div>';
+}
 // 請求書のシートに出す「確定して知らせる」
 function confirmBtnHtml(p){
   const cf=p.confirmed, y=Math.round(calc(p).yuzu);
@@ -1434,7 +1440,7 @@ async function openBill(){
   );
   ov.querySelector('#billShare').onclick=shareBill;
   const cfb=ov.querySelector('#confirmBtn'); if(cfb) armed(cfb, ()=>{ closeSheet(); doConfirm(p); });
-  const kb=ov.querySelector('#billKeep'), bf=billFor; if(kb) kb.onclick=()=>{ markIssued(bf); closeSheet(); };
+  const kb=ov.querySelector('#billKeep'), bf=billFor; if(kb) kb.onclick=()=>markIssued(bf);
 }
 // 発行した印を残す（共有・保存を終えたとき／「発行済みにする」を押したとき）
 async function markIssued(f){
@@ -1442,7 +1448,9 @@ async function markIssued(f){
   await pullNewer();
   const p=db.periods.find(x=>x.id===f.pid); if(!p) return;
   const r=archiveBill(p,'manual',f.m); if(!r||!r.added) return;
+  if(billFor===f) closeSheet();
   save(); toast('請求書を発行済みにしました');
+  setTimeout(()=>{ const b=document.getElementById('billBtn'); if(b&&!ov.classList.contains('show')) b.focus({preventScroll:true}); },300);
 }
 let sharing=false;
 function shareBill(){
@@ -1652,10 +1660,10 @@ function issueOf(p){
 }
 function issueHtml(p){
   const i=issueOf(p); if(!i.st) return '';
-  const d=i.at?mdShort(ymd(new Date(i.at))):'';
+  const d=i.at?mdJa(ymd(new Date(i.at))):'';
   return '<span class="iss num is-'+i.st+'">'+(i.st==='none'?ic('receipt','ic-sm')+'請求書 未発行'
-    :i.st==='done'?ic('check','ic-sm')+'請求書 発行済み '+d
-    :ic('alert','ic-sm')+(i.was===i.now?'発行後に内訳を変更':'発行後に変更 '+yen(i.was)+'→'+yen(i.now)))+'</span>';
+    :i.st==='done'?ic('receipt','ic-sm')+'請求書 発行済み '+d
+    :ic('alert','ic-sm')+(i.was===i.now?'請求の内訳が変更':'請求額が変更 '+yen(i.was)+'→'+yen(i.now)))+'</span>';
 }
 function billSig(m){ const x=Object.assign({},billModelNow(m)); delete x.issued; return JSON.stringify(x); }
 function archiveBill(p, kind, model){
