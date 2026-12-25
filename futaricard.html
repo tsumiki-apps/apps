@@ -229,6 +229,8 @@ button.cl:active,button.c3:active,.exh:active{background:var(--surface-2)}
 .hero .lb{font-size:16px; color:var(--ink-mid); text-align:center}
 .hero .all{display:flex; justify-content:center; align-items:baseline; gap:4px; font-size:52px; font-weight:700; line-height:1.3; letter-spacing:-.01em; white-space:nowrap}
 .hero i{font-style:normal; font-size:.55em; font-weight:500; color:var(--ink-mid)}
+.when{display:flex; flex-wrap:wrap; justify-content:center; margin-top:4px; font-size:14px; line-height:1.6; color:var(--ink-mid)}
+.when span{white-space:nowrap}
 .tots{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:28px}
 .tot{min-width:0; padding:18px 16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow-sm)}
 .tot small{display:block; font-size:15px; font-weight:500; line-height:1.4; color:var(--ink-mid); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -321,6 +323,11 @@ textarea.in{min-height:116px; padding:12px 14px; line-height:1.6; resize:vertica
   width:100%; min-height:64px; display:flex; align-items:center; gap:12px; margin-bottom:8px; padding:10px 14px 10px 10px; text-align:left;
   background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); transition:background-color .12s var(--ease), border-color .12s var(--ease);
 }
+.prow.per{display:grid; gap:4px; padding:14px 16px}
+.per .own{font-size:14px; color:var(--ink-mid); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.per .use{font-size:17px; font-weight:700; line-height:1.45}
+.per .low{display:flex; align-items:center; gap:6px; font-size:15px; color:var(--ink-mid); line-height:1.5}
+.per .low b{margin-left:auto; font-size:18px; font-weight:600; color:var(--ink)}
 .prow.on{border-color:var(--accent); background:var(--accent-wash)}
 .prow.on .pic{background:var(--surface)}
 .prow .pi{flex:1; min-width:0; display:grid}
@@ -703,15 +710,12 @@ function periodPay(p){
   const ym=AUTO_NAME_RE.test(p.name||'')?(periodExplicitYm(p)||periodMainYm(p)):'';
   return ym?payOfYm(ym):'';
 }
-function periodSubBits(p){
-  const pay=periodPay(p), bits=[];
-  if(pay){
-    bits.push(payNote(pay));
-    const rg=useRangeOf(pay);
-    if(!(rg.from.slice(8)==='01'&&rg.to.slice(0,7)===rg.from.slice(0,7))) bits.push('利用 '+mdShort(rg.from)+'〜'+mdShort(rg.to));
-  }
-  bits.push(allItems(p).length+'件');
-  return bits;
+// 「11月1日から11月30日まで」と「12月28日お支払い」。今年でない年だけ年を付ける
+function mdJa(d,y){ return (y&&d.slice(0,4)!==today().slice(0,4)?d.slice(0,4)+'年':'')+(+d.slice(5,7))+'月'+(+d.slice(8,10))+'日'; }
+function periodText(p){
+  const pay=periodPay(p); if(!pay) return null;
+  const rg=useRangeOf(pay);
+  return {use:mdJa(rg.from,true)+'から'+mdJa(rg.to)+'まで', pay:mdJa(pay)+'お支払い'};
 }
 function renderEmpty(){
   return '<section class="card empty">'+ic('card')+'<button class="btn primary" type="button" id="emptyImport">'+ic('upload')+'CSV</button></section>';
@@ -787,7 +791,7 @@ function renderHome(p){
   const cf=p.confirmed, done=cf&&cf.yuzu===y;
   const yenCnt=id=>'<i>¥</i><span class="counter" data-cnt="'+id+'"></span>';
   return '<div class="home'+(long?' long':'')+'">'+mixWarnHtml(p)+stmtHtml(p)+confirmHtml(p)+
-    '<section class="hero" aria-label="合計"><div class="lb">合計</div><div class="all">'+yenCnt('all')+'</div>'+
+    '<section class="hero" aria-label="合計"><div class="lb">合計</div><div class="all">'+yenCnt('all')+'</div>'+(t=>t?'<div class="when num"><span>'+t.use+'</span><span>（'+t.pay+'）</span></div>':'')(periodText(p))+
     '<div class="tots">'+['kodai','yuzu'].map(t=>'<div class="tot"><small>'+esc(nm(t))+'</small><b>'+yenCnt(t)+'</b></div>').join('')+'</div></section>'+
     '<button class="golist" type="button" id="goList">'+ic('list')+'<span>明細</span><small class="num">'+allItems(p).length+'件</small>'+ic('chevr','ic-sm')+'</button>'+
     '<button class="btn '+(done?'':'primary ')+'wide" type="button" id="billBtn">'+(done?ic('check')+'<span class="num">確定 '+mdShort(ymd(new Date(cf.at)))+'</span>':ic('send')+(cf?'送り直す':'送る'))+'</button></div>';
@@ -1041,10 +1045,11 @@ function openPeriods(){
     const chk=(p.pay&&p.billed!=null)?(csvSum(p)===p.billed
       ?'<span class="okc">'+ic('check','ic-sm')+'<span class="sr">請求と一致</span></span>'
       :'<span class="ngc">'+ic('alert','ic-sm')+'<span class="sr">請求と差額あり</span></span>'):'';
-    return '<button type="button" class="prow '+(p.id===db.current?'on':'')+'" data-id="'+p.id+'"'+(p.id===db.current?' aria-current="true"':'')+'>'+
-      '<span class="pic">'+ic('cal')+'</span>'+
-      '<span class="pi"><span class="pnm">'+esc(pname(p))+'</span><span class="pmt num">'+periodSubBits(p).map(t=>'<span>'+esc(t)+'</span>').join('')+'<span>'+yen(c.cardTotal)+'</span>'+chk+'</span></span>'+
-      '<span class="pv num"><small><span class="dot k"></span><span>'+esc(nm('kodai'))+'</span></small>'+yen(c.kodai)+'</span></button>';
+    const t=periodText(p), own=!AUTO_NAME_RE.test(p.name||'')||!t;   // 自分で付けた名前は残す
+    return '<button type="button" class="prow per '+(p.id===db.current?'on':'')+'" data-id="'+p.id+'"'+(p.id===db.current?' aria-current="true"':'')+'>'+
+      (own?'<span class="own">'+esc(pname(p))+'</span>':'')+
+      (t?'<span class="use num">'+t.use+'</span>':'')+
+      '<span class="low num"><span>'+(t?t.pay:'')+'</span>'+chk+'<b>'+yen(Math.round(c.kodai)+Math.round(c.yuzu))+'</b></span></button>';
   }).join('');
   openSheet(
     sheetHead('cal','期間')+rows+
