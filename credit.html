@@ -2598,6 +2598,8 @@ function daysBetween(d1,d2){const t1=new Date(d1.replace(/\//g,'-')).getTime();c
 
 // eligibleIds を渡すと「新たにリンクを“付ける”対象」をその集合に限定する（取込時=新規明細だけ）。
 // 既存リンクは常に占有として尊重するので、ユーザーが意図的に未リンクにした既存行には触れない。
+// 支払いは注文のあと。自動・仕分けの候補は「注文が支払いの31日前〜翌日」だけ（翌日＝電子書籍などの日付ずれ）
+function amzDayOk(t,o){const d=daysBetween(t.date,o.orderDate);return d>=-1&&d<=31;}
 function autoLinkAmazon(eligibleIds){
   const linked=new Set();
   const pending=[];
@@ -2612,7 +2614,7 @@ function autoLinkAmazon(eligibleIds){
     pending.forEach(t=>{
       if(t.linkedAmazonId)return;
       const cands=data.amazonOrders
-        .filter(o=>o.amount===t.amount&&!linked.has(o.id)&&!amzRejected(t,o.id)&&Math.abs(daysBetween(t.date,o.orderDate))<=31)
+        .filter(o=>o.amount===t.amount&&!linked.has(o.id)&&!amzRejected(t,o.id)&&amzDayOk(t,o))
         .sort((a,b)=>Math.abs(daysBetween(t.date,a.orderDate))-Math.abs(daysBetween(t.date,b.orderDate)));
       if(!cands.length)return;
       const c={t,o:cands[0],n:cands.length,dist:Math.abs(daysBetween(t.date,cands[0].orderDate))};
@@ -3119,7 +3121,7 @@ function sortOrderDay(o){return String(o.orderDate||'').replace(/-/g,'/').slice(
 function sortBuyInfo(t){
   const o=findLinkedAmazon(t);
   if(o)return {linked:true,list:[o]};
-  return isAmazonTx(t)?{linked:false,list:findAmazonMatches(t).filter(x=>!amzRejected(t,x.id))}:null;
+  return isAmazonTx(t)?{linked:false,list:findAmazonMatches(t).filter(x=>!amzRejected(t,x.id)&&amzDayOk(t,x))}:null;
 }
 function sortBuyHtml(b){
   if(!b)return '';
