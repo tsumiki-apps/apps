@@ -2220,6 +2220,7 @@ function save(){
 async function flushSave(){
   if(!sb||!pendingSync)return;
   clearTimeout(saveTimer);
+  if(_pull)return;   // 受け取りの途中は送らない（古い内容でクラウドを上書きしない）。手元には保存済みで、受け取り終わりに trackPull が送る
   lastPushed=JSON.stringify(data);
   pendingSync=false;
   try{
@@ -2230,6 +2231,21 @@ async function flushSave(){
 }
 // 編集中（モーダル表示中）はリアルタイム上書きを抑止
 function isEditing(){return !!document.querySelector('.modal-back.show');}
+// 画面に戻った・通信が戻ったとき：止まっていた間の他端末の変更を取り直す（編集中は預かって、閉じたら合流）
+let _pull=null;
+function trackPull(p){   // 返事が来ないときは12秒で区切る
+  const q=Promise.race([p.catch(()=>{}),new Promise(r=>setTimeout(r,12000))]).then(()=>{if(_pull===q){_pull=null;flushSave();}});
+  _pull=q;return q;
+}
+function pullRemote(){
+  if(!sb||_pull)return _pull;
+  return trackPull((async()=>{
+    const {data:row,error}=await sb.from(STATE_TABLE).select('state').eq('id',STATE_ID).maybeSingle();
+    if(error){online=false;renderSync();return;}
+    online=true;renderSync();
+    if(row&&row.state&&typeof row.state==='object')onRemoteState(row.state);
+  })());
+}
 // クラウドから取得して、新しい方を採用
 async function loadRemote(){
   if(!sb){online=false;renderSync();return;}
@@ -2322,7 +2338,8 @@ function showInfo(msg,title){
   document.getElementById('infoModal').classList.add('show');
 }
 function closeInfo(){document.getElementById('infoModal').classList.remove('show');}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave();else pullRemote();});
+window.addEventListener('online',()=>{pullRemote();});
 window.addEventListener('pagehide',()=>{flushSave();});
 
 function migrateFromV1(v1){
@@ -2594,7 +2611,8 @@ async function handleCreditCSV(file){
 // アプリ内のCSVアップロードUIは廃止（取りこぼしは「＋手動追加」で補完）。
 
 function isAmazonTx(tx){return /アマゾン|Amazon|ＡＭＡＺＯＮ|ａｍａｚｏｎ/i.test(tx.description)&&!/プライム会費|ＰＲＩＭＥ/i.test(tx.description);}
-function daysBetween(d1,d2){const t1=new Date(d1.replace(/\//g,'-')).getTime();const t2=new Date(d2.replace(/\//g,'-')).getTime();if(isNaN(t1)||isNaN(t2))return Infinity;return(t1-t2)/86400000;}
+function dayNum(d){const m=/^\s*(\d{4})\D(\d{1,2})\D(\d{1,2})/.exec(d||'');return m?Date.UTC(+m[1],m[2]-1,+m[3])/86400000:NaN;}
+function daysBetween(d1,d2){const n=dayNum(d1)-dayNum(d2);return isNaN(n)?Infinity:n;}
 
 // eligibleIds を渡すと「新たにリンクを“付ける”対象」をその集合に限定する（取込時=新規明細だけ）。
 // 既存リンクは常に占有として尊重するので、ユーザーが意図的に未リンクにした既存行には触れない。
@@ -2605,22 +2623,23 @@ function autoLinkAmazon(eligibleIds){
   const pending=[];
   Object.values(data.months).forEach(m=>m.transactions.forEach(t=>{
     if(t.linkedAmazonId){linked.add(t.linkedAmazonId);return;}
-    if(isAmazonTx(t)&&(!eligibleIds||eligibleIds.has(t.id)))pending.push(t);
+    if(isAmazonTx(t))pending.push(t);
   }));
-  // 確信度の高いものから1件ずつ確定（金額一致＋日付が最も近い順／候補が少ない明細を優先）
-  let newLinks=0,changed=true;
+  // 日付の近い組から1件ずつ確定（同じ近さなら候補が少ない明細を優先）。対象外の明細のほうが近い注文は、付けずに取り置く
+  const held=new Set();let newLinks=0,changed=true;
   while(changed){
     changed=false;let best=null;
     pending.forEach(t=>{
-      if(t.linkedAmazonId)return;
+      if(t.linkedAmazonId||held.has(t.id))return;
       const cands=data.amazonOrders
         .filter(o=>o.amount===t.amount&&!linked.has(o.id)&&!amzRejected(t,o.id)&&amzDayOk(t,o))
         .sort((a,b)=>Math.abs(daysBetween(t.date,a.orderDate))-Math.abs(daysBetween(t.date,b.orderDate)));
       if(!cands.length)return;
       const c={t,o:cands[0],n:cands.length,dist:Math.abs(daysBetween(t.date,cands[0].orderDate))};
-      if(!best||c.n<best.n||(c.n===best.n&&c.dist<best.dist))best=c;
+      if(!best||c.dist<best.dist||(c.dist===best.dist&&c.n<best.n))best=c;
     });
-    if(best){best.t.linkedAmazonId=best.o.id;syncAmazonLoanTx(best.o.id,best.t.id);linked.add(best.o.id);changed=true;newLinks++;}
+    if(best&&eligibleIds&&!eligibleIds.has(best.t.id)){held.add(best.t.id);linked.add(best.o.id);changed=true;}
+    else if(best){best.t.linkedAmazonId=best.o.id;syncAmazonLoanTx(best.o.id,best.t.id);linked.add(best.o.id);changed=true;newLinks++;}
   }
   return newLinks; // 今回新たに紐付けた件数（同期後の保存判定に使う）
 }
@@ -4834,7 +4853,7 @@ if(ms.length>0)state.currentMonth=ms[ms.length-1];
 autoLinkAmazon(); // 起動時にも金額一致を自動紐付け（保存はloadRemoteの整合後に任せる）
 render();
 renderSync();
-loadRemote();
+trackPull(loadRemote());
 subscribeRealtime();
 </script>
 <!-- tsumiki-back-button -->
