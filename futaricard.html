@@ -337,6 +337,11 @@ textarea.in{min-height:116px; padding:12px 14px; line-height:1.6; resize:vertica
 .per .use{font-size:17px; font-weight:700; line-height:1.45}
 .per .low{display:flex; align-items:center; gap:6px; font-size:15px; color:var(--ink-mid); line-height:1.5}
 .per .low b{margin-left:auto; font-size:18px; font-weight:600; color:var(--ink)}
+.iss{display:inline-flex; align-items:center; gap:5px; padding:3px 12px; border-radius:999px; font-size:14px; font-weight:700; line-height:1.6; white-space:nowrap; background:var(--surface-2); color:var(--ink-mid)}
+.iss.is-done{background:var(--good-wash); color:var(--good-ink)}
+.iss.is-diff{background:var(--warn-wash); color:var(--warn-ink)}
+.per .iss{justify-self:start; font-size:13px; padding:1px 10px}
+.home .iss{align-self:center; margin-bottom:12px}
 .prow.on{border-color:var(--accent); background:var(--accent-wash)}
 .prow.on .pic{background:var(--surface)}
 .prow .pi{flex:1; min-width:0; display:grid}
@@ -507,6 +512,23 @@ async function loadRemote(){
     } else { pushCloud(); }
   }catch(e){console.warn(e);}
 }
+// クラウドの方が新しければ取り込む。古いまま開いていた端末が、相手の変更を丸ごと上書きしないように
+async function fetchState(){
+  if(!sb||!cloudReady) return null;
+  const q=sb.from(STATE_TABLE).select('state').eq('id',STATE_ID).maybeSingle();
+  const r=await Promise.race([q,new Promise(ok=>setTimeout(()=>ok(null),4000))]);
+  return r&&!r.error&&r.data?r.data.state:null;
+}
+async function pullNewer(){
+  try{
+    const st=await fetchState();
+    if(st&&st.periods&&(st.updatedAt||0)>(db.updatedAt||0)){
+      applyingRemote=true; db=migrate(st); applyingRemote=false;
+      localStorage.setItem(LS_KEY, JSON.stringify(db)); render();
+    }
+  }catch(e){ console.warn(e); }
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&!ov.classList.contains('show')) pullNewer(); });
 async function pushCloud(){
   if(!sb||!cloudReady) return;
   try{ await sb.from(STATE_TABLE).upsert({id:STATE_ID, state:db, updated_at:new Date().toISOString()}); }
@@ -821,13 +843,13 @@ function renderPerson(p,who){
 }
 function renderHome(p){
   const c=calc(p), k=Math.round(c.kodai), y=Math.round(c.yuzu), long=Math.max(num(k).length,num(y).length)>7||num(k+y).length>9;
-  const cf=p.confirmed, done=cf&&cf.yuzu===y;
+  const iss=issueOf(p).st, quiet=iss==='done'||y<=0;
   const yenCnt=id=>'<i>¥</i><span class="counter" data-cnt="'+id+'"></span>';
-  return '<div class="home'+(long?' long':'')+'">'+mixWarnHtml(p)+stmtHtml(p)+confirmHtml(p)+
+  return '<div class="home'+(long?' long':'')+'">'+mixWarnHtml(p)+stmtHtml(p)+
     '<section class="hero" aria-label="合計"><div class="lb">合計</div><div class="all">'+yenCnt('all')+'</div>'+(t=>t?'<div class="when num"><span>'+t.use+'</span><span>（'+t.pay+'）</span></div>':'')(periodText(p))+
     '<div class="tots">'+['kodai','yuzu'].map(t=>'<button type="button" class="tot" data-go="'+t+'"><small><span>'+esc(nm(t))+'</span>'+ic('chevr','ic-sm')+'</small><b>'+yenCnt(t)+'</b></button>').join('')+'</div></section>'+
     '<button class="golist" type="button" id="goList">'+ic('list')+'<span>明細</span><small class="num">'+allItems(p).length+'件</small>'+ic('chevr','ic-sm')+'</button>'+
-    '<button class="btn '+(done?'':'primary ')+'wide" type="button" id="billBtn">'+(done?ic('check')+'<span class="num">確定 '+mdShort(ymd(new Date(cf.at)))+'</span>':ic('send')+(cf?'送り直す':'送る'))+'</button></div>';
+    issueHtml(p)+'<button class="btn '+(quiet?'':'primary ')+'wide" type="button" id="billBtn">'+ic('send')+(iss==='done'||iss==='diff'?'送り直す':'送る')+'</button></div>';
 }
 // ページ：トップ ⇄ 明細（#list）。戻るは端末の「戻る」でも効く
 let homeY=0;
@@ -1083,7 +1105,7 @@ function openPeriods(){
     return '<button type="button" class="prow per '+(p.id===db.current?'on':'')+'" data-id="'+p.id+'"'+(p.id===db.current?' aria-current="true"':'')+'>'+
       (own?'<span class="own">'+esc(pname(p))+'</span>':'')+
       (t?'<span class="use num">'+t.use+'</span>':'')+
-      '<span class="low num"><span>'+(t?t.pay:'')+'</span>'+chk+'<b>'+yen(Math.round(c.kodai)+Math.round(c.yuzu))+'</b></span></button>';
+      '<span class="low num"><span>'+(t?t.pay:'')+'</span>'+chk+'<b>'+yen(Math.round(c.kodai)+Math.round(c.yuzu))+'</b></span>'+issueHtml(p)+'</button>';
   }).join('');
   openSheet(
     sheetHead('cal','期間')+rows+
@@ -1227,12 +1249,6 @@ async function callNotify(payload){
     headers:{'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_ANON}, body:JSON.stringify(payload)});
   return r.json();
 }
-// 確定したあとに額が変わったときだけ、上に知らせる
-function confirmHtml(p){
-  const cf=p.confirmed, y=Math.round(calc(p).yuzu);
-  if(!cf||cf.yuzu===y) return '';
-  return '<div class="banner warn">'+ic('alert')+'<span class="bt num">確定 '+yen(cf.yuzu)+' → 今 '+yen(y)+'</span></div>';
-}
 // 請求書のシートに出す「確定して知らせる」
 function confirmBtnHtml(p){
   const cf=p.confirmed, y=Math.round(calc(p).yuzu);
@@ -1240,7 +1256,11 @@ function confirmBtnHtml(p){
   return '<button type="button" class="btn-quiet" id="confirmBtn">'+ic('bell')+'<span class="st"><b>'+(cf?'確定し直す':'確定して知らせる')+'</b></span></button>';
 }
 async function doConfirm(p){
-  const y=Math.round(calc(p).yuzu), pay=periodPay(p);
+  const y=Math.round(calc(p).yuzu), pid=p.id;
+  await pullNewer();
+  p=db.periods.find(x=>x.id===pid);
+  if(!p||Math.round(calc(p).yuzu)!==y){ toast('額が変わりました。もう一度確かめてください'); return; }
+  const pay=periodPay(p);
   p.confirmed={at:nowMs(), yuzu:y};
   archiveBill(p,'confirm');   // 確定した時点の請求書を控える
   save();
@@ -1396,7 +1416,7 @@ function hasManual(p){ return p.items.some(isOffCard)||rentItemsOf(p).length>0; 
 function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
 // 幅に収まらない文字列は末尾を「…」に詰める
 function ellipsisText(c,str,maxW){str=String(str||'');if(c.measureText(str).width<=maxW)return str;let s=str;while(s.length&&c.measureText(s+'…').width>maxW)s=s.slice(0,-1);return s+'…';}
-let billCanvas=null, billFileName='futaricard.png';
+let billCanvas=null, billFileName='futaricard.png', billFor=null;   // billFor＝いま開いている、まだ発行していない請求書 {pid,m}
 let billBusy=false;
 async function openBill(){
   const p=curPeriod(), c=calc(p);
@@ -1404,32 +1424,42 @@ async function openBill(){
   if(billBusy) return; billBusy=true;
   const bb=document.getElementById('billBtn'); if(bb) bb.setAttribute('aria-busy','true');
   billBusy=false; if(bb) bb.removeAttribute('aria-busy');
-  billCanvas=buildBillCanvas(p); billFileName='futaricard-'+today()+'.png';
+  const m=billModel(p); billFor=deviceWho()==='yuzu'?null:{pid:p.id, m}; billCanvas=drawBill(m); billFileName='futaricard-'+today()+'.png';
   openSheet(
     sheetHead('receipt','請求書')+
     '<div class="billmeta"><span>'+esc(pname(p))+'</span><b class="num">'+yen(c.yuzu)+'</b></div>'+
     '<img class="billimg" src="'+billCanvas.toDataURL('image/png')+'" alt="'+esc(nm('yuzu'))+'への請求書">'+
     '<button class="btn primary wide" type="button" id="billShare">'+ic('share')+'共有・保存</button>'+confirmBtnHtml(p)+
-    '<button class="btn quiet wide" type="button" id="billKeep">'+ic('keep','ic-sm')+'控えに保存</button>'
+    (!billFor||issueOf(p).st==='done'?'':'<button class="btn quiet wide" type="button" id="billKeep">'+ic('check','ic-sm')+'発行済みにする</button>')
   );
   ov.querySelector('#billShare').onclick=shareBill;
   const cfb=ov.querySelector('#confirmBtn'); if(cfb) armed(cfb, ()=>{ closeSheet(); doConfirm(p); });
-  ov.querySelector('#billKeep').onclick=()=>{ const r=archiveBill(curPeriod(),'manual'); if(!r) return; if(r.added) save({noRender:true}); toast(r.added?'控えに保存しました':'同じ内容の控えがもうあります'); };
+  const kb=ov.querySelector('#billKeep'), bf=billFor; if(kb) kb.onclick=()=>{ markIssued(bf); closeSheet(); };
 }
+// 発行した印を残す（共有・保存を終えたとき／「発行済みにする」を押したとき）
+async function markIssued(f){
+  if(!f) return;
+  await pullNewer();
+  const p=db.periods.find(x=>x.id===f.pid); if(!p) return;
+  const r=archiveBill(p,'manual',f.m); if(!r||!r.added) return;
+  save(); toast('請求書を発行済みにしました');
+}
+let sharing=false;
 function shareBill(){
-  const cv=billCanvas; if(!cv) return;
-  cv.toBlob(async(blob)=>{
+  const cv=billCanvas, f=billFor; if(!cv||sharing) return; sharing=true;
+  cv.toBlob(async(blob)=>{ try{
     if(!blob){ toast('画像の生成に失敗しました'); return; }
     const file=new File([blob],billFileName,{type:'image/png'});
     if(navigator.canShare&&navigator.canShare({files:[file]})){
-      try{ await navigator.share({files:[file],title:'共同カードのご精算'}); return; }
-      catch(e){ if(e&&e.name==='AbortError') return; }
+      try{ await navigator.share({files:[file],title:'共同カードのご精算'}); markIssued(f); return; }
+      catch(e){ if(e&&(e.name==='AbortError'||e.name==='InvalidStateError')) return; }
     }
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
     a.download=billFileName;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),1500);
-  },'image/png');
+    if(f&&issueOf(db.periods.find(x=>x.id===f.pid)||curPeriod()).st!=='done') toast('送ったら「発行済みにする」を押してください');   // 保存だけでは送ったか分からない
+  }finally{ sharing=false; } },'image/png');
 }
 function buildBillCanvas(p){ return drawBill(billModel(p)); }
 // 請求書の中身。控え（アーカイブ）にはこれだけをしまい、開くときに drawBill で描き直す（画像はしまわない）
@@ -1586,7 +1616,8 @@ function drawBill(m){
 
 /* ============ 請求書の控え（アーカイブ） ============
    db.bills = [{id, pid, at, kind:'confirm'|'manual', m:billModel}]（新しい順）。
-   しまうのは中身だけ。同じ期間で中身（発行日をのぞく）が同じなら、二重に増やさない。 */
+   しまうのは中身だけ。直近の1枚と中身（発行日をのぞく）が同じなら、二重に増やさない。
+   「共有・保存」を終えたときにも自動でしまい、発行済みの印（issueOf）のもとにする。 */
 const BILLS_MAX=120;
 // 前の版で控えた請求書は「共同でつかった分」「◯◯ の個人ぶん」など、ひらがな・空白の多い書き方でしまってある。
 // 描くときと、同じ控えかを比べるときだけ今の書き方に読み替える（しまってある控えは書き換えない）
@@ -1608,12 +1639,30 @@ function billModelNow(m){
       items:(b.items||[]).map(it=>Object.assign({},it,{note:it.note==null?it.note:billTextNow(it.note)}))})),
     totalSubs:(m.totalSubs||[]).map(billTextNow)});
 }
+// その期間のいちばん新しい控え（前の版は並びを変えずに日時だけ更新したので、並び順でなく日時で選ぶ）
+function lastBill(p){ return (Array.isArray(db.bills)?db.bills:[]).filter(x=>x.pid===p.id).reduce((a,b)=>!a||(b.at||0)>(a.at||0)?b:a,null); }
+// 内訳の金額だけを比べる（名前の直し・振込先の変更では「変更」にしない）
+function billAmts(m){ return JSON.stringify((m.blocks||[]).map(b=>[b.amount,(b.items||[]).map(i=>i.date+'|'+i.amount).sort()])); }
+// 請求書を発行したか：いちばん新しい控えで決める。'' ＝請求なし ／ none ／ done ／ diff（発行したあとに変わった）
+function issueOf(p){
+  const y=Math.round(calc(p).yuzu), b=lastBill(p), cf=p.confirmed;
+  const last=b?{at:b.at, y:b.m.total}:(cf?{at:cf.at, y:cf.yuzu}:null);
+  if(!last) return {st:y>0?'none':''};
+  return {st:last.y===y&&(!b||billAmts(b.m)===billAmts(billModel(p)))?'done':'diff', at:last.at, was:last.y, now:y};
+}
+function issueHtml(p){
+  const i=issueOf(p); if(!i.st) return '';
+  const d=i.at?mdShort(ymd(new Date(i.at))):'';
+  return '<span class="iss num is-'+i.st+'">'+(i.st==='none'?ic('receipt','ic-sm')+'請求書 未発行'
+    :i.st==='done'?ic('check','ic-sm')+'請求書 発行済み '+d
+    :ic('alert','ic-sm')+(i.was===i.now?'発行後に内訳を変更':'発行後に変更 '+yen(i.was)+'→'+yen(i.now)))+'</span>';
+}
 function billSig(m){ const x=Object.assign({},billModelNow(m)); delete x.issued; return JSON.stringify(x); }
-function archiveBill(p, kind){
-  const m=billModel(p);
+function archiveBill(p, kind, model){
+  const m=model||billModel(p);
   if(!(m.total>0)) return null;
   db.bills=Array.isArray(db.bills)?db.bills:[];
-  const same=db.bills.find(b=>b.pid===p.id&&billSig(b.m)===billSig(m));
+  const last=lastBill(p), same=last&&billSig(last.m)===billSig(m)?last:null;   // 比べるのは直近の1枚
   if(same){ if(kind==='confirm'&&same.kind!=='confirm'){ same.kind='confirm'; same.at=nowMs(); } return {entry:same, added:false}; }
   const entry={id:uid(), pid:p.id, at:nowMs(), kind, m};
   db.bills.unshift(entry);
@@ -1638,7 +1687,7 @@ function openBills(){
 }
 async function openArchivedBill(id){
   const b=(db.bills||[]).find(x=>x.id===id); if(!b) return;
-  billCanvas=drawBill(b.m); billFileName='futaricard-'+(b.m.issued||today())+'.png';
+  billFor=null; billCanvas=drawBill(b.m); billFileName='futaricard-'+(b.m.issued||today())+'.png';
   openSheet(
     sheetHead('receipt','請求書の控え')+
     '<div class="billmeta"><span>'+esc(b.m.period)+' ・ '+esc(mdShort(b.m.issued))+' 発行</span><b class="num">'+yen(b.m.total)+'</b></div>'+
@@ -1953,7 +2002,7 @@ function openLifeSheet(parsed){
     const mk=ym+'|'+L.name+'|'+t.amount; nth[mk]=(nth[mk]||0)+1;
     const c={id:'life_'+hashStr(base+(seen[base]>1?'|'+seen[base]:'')), date:t.date, ym, pay, nth:nth[mk], amount:t.amount, name:L.name, icon:L.icon, orig:lifeOrig(t.desc), pid:p?p.id:null};
     c.has=lifeHas(p,c);
-    c.done=!!(p&&p.confirmed);   // 確定して知らせた月は、最初は選ばない
+    c.done=!!(p&&(p.confirmed||lastBill(p)));   // 請求書を発行した月は、最初は選ばない
     c.on=!c.has&&!c.done;
     cands.push(c);
   });
