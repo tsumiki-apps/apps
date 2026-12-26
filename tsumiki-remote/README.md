@@ -3,7 +3,7 @@
 Mac の tmux セッション（＝Claude Code などを走らせている画面）を、
 iPhone から見て・指示を返せるようにする自作アプリ。
 
-蓋は開けたまま、画面だけ消して Mac は動かし続ける。外出先からは Tailscale 経由で届く。
+蓋は開けたまま、画面だけ暗くして Mac は動かし続ける。外出先からは Tailscale 経由で届く。
 
 ```
 iPhone (PWA)  ──https──▶  Tailscale  ──▶  Mac:8787 (server.js)  ──▶  tmux  ──▶  Claude Code
@@ -108,7 +108,7 @@ POST /api/rename  {name:'work1', label:''}                  # 外す（自動題
 | 左まわりの矢印 | 自動にもどす | 灰 |
 | 電源 | 片付ける／終わらせる（3か所とも同じ絵） | 赤 `#f2685c` |
 | フォルダ | 制作物を見る | 青（制作物の画面と同じ絵） |
-| 月 | Mac の画面を消す | 灰 |
+| 月 | Mac の画面を暗くする | 灰 |
 
 - **ゴミ箱は使わない。** あれは「消す」の絵だが、消えるのは会話だけで
   ファイルへの変更は残る＝嘘の絵になる。電源なら「動いているものを止める」で合う
@@ -886,30 +886,30 @@ launchctl list | grep tsumiki
 launchctl unload ~/Library/LaunchAgents/com.tsumiki.awake.plist
 ```
 
-### 2. 画面だけ消す
+### 2. 画面だけ暗くする
 
-**Control + Shift + 電源ボタンは Touch ID 搭載機では効かない。** 電源ボタンが
-Touch ID センサーになっていて、修飾キーの組み合わせとして認識されないため。
-代わりに次のどれかを使う。
+つみきリモートの「…」→ **Mac の画面を暗くする**（2026-12-27 本人の指定）。`bin/dim.py` で
+明るさを0にするだけで、**ロックしない**。戻すのは Mac の明るさキー。
+ロックしていないので、その場の人が Mac を使える。使わせたくないときは「Mac の幕」。
+
+**⚠️ 画面を起こし続ける役が要る。** この Mac は画面が眠ると即ロックする設定なので、
+暗くしたあとに画面が眠るとロックされる。いまは Amphetamine が起こし続けている
+（「ディスプレイのスリープを許可」は **OFF のまま**にする。ON にするとロックされる）。
+止まっているときにボタンを押すと、画面の知らせで「しばらくするとロックされます」と出る。
+
+次の3つは画面を**眠らせる**ので、**ロックされる**（ロックしてよいときだけ使う）。
 
 | 手段 | やりかた |
 |---|---|
 | 専用アプリ | `~/Applications/つみき/画面を消す.app`（Dock に置いて1クリック） |
-| アプリから | つみきリモートのヘッダーの **消灯**（外出先からでも消せる） |
 | コマンド | `pmset displaysleepnow` |
 | ホットコーナー | システム設定 → デスクトップとDock → ホットコーナー → 隅に「ディスプレイをスリープさせる」 |
 
-`caffeinate -ims` を常駐させてあるので、画面が消えても Mac は眠らない。
-（`-d` を付けていないので「画面は消える」。付けると画面も点いたままになる）
+Control + Shift + 電源ボタンは Touch ID 搭載機では効かない（電源ボタンが Touch ID
+センサーになっていて、修飾キーの組み合わせとして認識されないため）。
 
-**⚠️ Amphetamine と喧嘩する。** Amphetamine が「ディスプレイも起こしておく」
-セッションを持っていると、何で消しても画面がすぐ復帰する。今回の目的
-（蓋は開けたまま画面だけ消す）とは真逆なので、そのセッションは終了しておく。
-眠らせない役目は `com.tsumiki.awake` が担っているので Amphetamine は不要。
-
-**2026-11-17 から、この Mac は逆にした：** `com.tsumiki.awake` は止めて（`launchctl bootout`＋`disable`）、
-眠らせない役は Amphetamine に任せている。この形で「消灯」を効かせるには、Amphetamine の
-「ディスプレイのスリープを許可」を ON にしておく（OFF だと画面がすぐ戻る）。
+2026-11-17 から `com.tsumiki.awake`（`caffeinate -ims`）は止めて（`launchctl bootout`＋`disable`）、
+眠らせない役は Amphetamine に任せている。awake は `-d` なし＝画面は眠るので、代わりにはならない。
 awake に戻すときは `launchctl enable gui/$(id -u)/com.tsumiki.awake` →
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tsumiki.awake.plist`。
 

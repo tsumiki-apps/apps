@@ -3926,13 +3926,22 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Mac の画面だけ消す（スリープはしない）。出先で消し忘れに気づいたとき用。
+    // Mac の画面をいちばん暗くする（明るさ0）。出先で消し忘れに気づいたとき用。
+    // pmset displaysleepnow は使わない＝画面が眠ると即ロックされる（2026-12-27 本人の指定でロックなしに）。
+    // 道の名前は、開きっぱなしの古い画面からも効くように前のまま
     if (p === '/api/displaysleep' && req.method === 'POST') {
-      const r = await new Promise((resolve) => {
-        execFile('/usr/bin/pmset', ['displaysleepnow'], { timeout: 5000 },
-          (err) => resolve(!err));
+      const run = (cmd, args) => new Promise((resolve) => {
+        execFile(cmd, args, { timeout: 5000 }, (err, out, errOut) => resolve({ err, out: String(out), errOut: String(errOut) }));
       });
-      return json(res, r ? 200 : 500, r ? { ok: true } : { error: '消せませんでした' });
+      const r = await run('/usr/bin/python3', [path.join(__dirname, 'bin', 'dim.py')]);
+      const partial = !!r.err && r.err.code === 2;
+      if (r.err) console.error('dim', r.err.code, r.errOut.trim());
+      if (r.err && !partial) return json(res, 500, { error: '明るさを変えられませんでした' });
+      // 画面を起こし続ける役（いまは Amphetamine）がいないと、しばらくして画面が眠り、ロックされる。
+      // 確かめられなかったときは willLock を立てない（嘘の警告を出さない）
+      const a = await run('/usr/bin/pmset', ['-g', 'assertions']);
+      const m = /^\s*PreventUserIdleDisplaySleep\s+(\d+)/m.exec(a.out);
+      return json(res, 200, { ok: true, partial, willLock: !!m && m[1] === '0' });
     }
 
     // 終わらせる（tmux ごと消す）。作業場所の後始末はこれ1つだけにする。
